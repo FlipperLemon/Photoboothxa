@@ -18,14 +18,15 @@ const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(process.cwd(), 'data', 'booths');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-const ID_REGEX = /^[A-Za-z0-9_-]{8,24}$/;
+const ID_REGEX = /^[A-Za-z0-9_-]{6,24}$/;
+const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const DATA_URL_REGEX = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const MAX_IMAGE_CHARS = 1_500_000;
 
 const VALID_LAYOUTS = new Set<BoothLayout>(['duo-1', 'duo-2', 'strip-4']);
 const VALID_SEAMS = new Set<SeamStyle>(['clean', 'soft-blend', 'torn-paper', 'diagonal']);
 const VALID_THEMES = new Set<FrameTheme>(['cream', 'darkroom', 'cherry', 'cobalt', 'checkered']);
-const VALID_FILTERS = new Set<FilterPreset>(['natural', 'kodak', 'pastel', 'noir', 'ccd']);
+const VALID_FILTERS = new Set<FilterPreset>(['noir', 'natural', 'kodak', 'pastel', 'ccd']);
 
 const LAYOUT_COUNTS: Record<BoothLayout, number> = {
   'duo-1': 1,
@@ -33,11 +34,26 @@ const LAYOUT_COUNTS: Record<BoothLayout, number> = {
   'strip-4': 4,
 };
 
+function generateRoomCode(): string {
+  const bytes = crypto.randomBytes(6);
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += ROOM_CODE_CHARS[bytes[i] % ROOM_CODE_CHARS.length];
+  }
+  return code;
+}
+
+function normalizeBoothId(raw: string): string {
+  const trimmed = raw.trim();
+  return trimmed.length === 6 ? trimmed.toUpperCase() : trimmed;
+}
+
 function resolveBoothPath(id: string): string | null {
-  if (!ID_REGEX.test(id)) {
+  const normalized = normalizeBoothId(id);
+  if (!ID_REGEX.test(normalized)) {
     return null;
   }
-  const resolved = path.resolve(DATA_DIR, `${id}.json`);
+  const resolved = path.resolve(DATA_DIR, `${normalized}.json`);
   if (!resolved.startsWith(DATA_DIR + path.sep)) {
     return null;
   }
@@ -145,7 +161,10 @@ async function startServer() {
     const songId = sanitizeText(body.songId, 'last-christmas', 32);
     const caption = sanitizeText(body.caption, 'other half · 4 poses · 1 song · 2 cities', 80);
 
-    const id = crypto.randomBytes(7).toString('base64url');
+    let id = generateRoomCode();
+    while (readBooth(id)) {
+      id = generateRoomCode();
+    }
     const session: BoothSession = {
       id,
       layout,

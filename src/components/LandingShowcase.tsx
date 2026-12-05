@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Camera, Link2, Star, Trash2 } from 'lucide-react';
+import { Camera, Search, Star, Trash2 } from 'lucide-react';
 import {
   LAYOUT_CONFIG,
   type BoothLayout,
@@ -110,7 +110,7 @@ export const LandingShowcase: React.FC<LandingShowcaseProps> = ({
               <div>2 CITIES</div>
             </h1>
             <p className="text-sm sm:text-base text-[#57534E] leading-relaxed mt-5 max-w-sm">
-              Chụp 4 kiểu dáng nửa khung hình bên trái cùng 1 giai điệu, gửi link hoặc QR cho bạn thân ở thành phố khác chụp tiếp nửa còn lại.
+              Chụp 4 kiểu dáng nửa khung hình bên trái cùng 1 giai điệu, tạo mã phòng và gửi cho bạn thân vào mục Tìm Phòng để chụp tiếp nửa còn lại.
             </p>
 
             <div className="mt-6 flex flex-wrap gap-3">
@@ -194,34 +194,38 @@ export const LandingShowcase: React.FC<LandingShowcaseProps> = ({
             </div>
 
             <form
+              id="tim-phong"
               onSubmit={handleJoinSubmit}
               className="mt-8 pt-6 border-t border-[#E5E4DF] w-full text-left"
             >
               <label
                 htmlFor="join-booth-input"
-                className="block text-xs font-semibold text-[#141413] mb-2"
+                className="block text-xs font-semibold uppercase tracking-wide text-[#141413] mb-2"
               >
-                Nhận được link hoặc mã phòng từ bạn thân?
+                Tìm Phòng — Nhập mã phòng của bạn thân
               </label>
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <div className="relative flex-1">
-                  <Link2 className="w-4 h-4 text-[#78716C] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-4 h-4 text-[#78716C] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     id="join-booth-input"
                     type="text"
                     value={joinInput}
                     onChange={(e) => setJoinInput(e.target.value)}
-                    placeholder="Dán link hoặc mã phòng..."
-                    className="w-full h-11 pl-9 pr-3 rounded-lg border border-[#E5E4DF] bg-white text-sm text-[#141413] focus:outline-none focus:border-[#141413]"
+                    placeholder="Dán mã phòng (vd: 7K9P2M hoặc GD-...)..."
+                    className="w-full h-11 min-h-[44px] pl-9 pr-3 rounded-lg border border-[#E5E4DF] bg-white text-sm font-mono text-[#141413] focus:outline-none focus:border-[#141413]"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-4 py-2 rounded-lg bg-[#141413] text-white text-xs font-semibold hover:bg-[#2A2927] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[44px] px-5 py-2 rounded-lg bg-[#141413] text-white text-xs font-semibold hover:bg-[#2A2927] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  Vào Chụp
+                  Tìm Phòng
                 </button>
               </div>
+              <p className="text-[11px] text-[#57534E] mt-2">
+                Dán mã phòng bạn thân vừa gửi để mở ngay dải ảnh bên trái của bạn ấy và chụp nối tiếp nửa bên phải.
+              </p>
               {joinError && (
                 <p className="text-xs text-[#E11D48] mt-2">{joinError}</p>
               )}
@@ -309,10 +313,10 @@ export const LandingShowcase: React.FC<LandingShowcaseProps> = ({
             <div className="pt-4 border-t border-[#141413]">
               <p className="font-mono text-xs text-[#E11D48] font-semibold">02</p>
               <h3 className="font-poster text-xl font-extrabold uppercase text-[#141413] mt-2">
-                Gửi link cho bạn thân
+                Tạo phòng &amp; gửi mã
               </h3>
               <p className="text-sm text-[#57534E] mt-2 leading-relaxed">
-                Bạn thân mở link hoặc quét QR sẽ thấy cả 4 biểu cảm của bạn nằm sẵn bên trái để căn dáng tạo hình khớp đường biên bên phải.
+                Bấm Tạo Phòng &amp; Lấy Mã rồi gửi mã đó cho bạn thân. Bạn ấy nhập mã vào mục Tìm Phòng sẽ thấy ngay 4 ảnh của bạn bên trái để chụp nửa bên phải.
               </p>
             </div>
 
@@ -337,7 +341,7 @@ export const LandingShowcase: React.FC<LandingShowcaseProps> = ({
               Phòng chụp đã lưu
             </h2>
             <p className="text-sm text-[#57534E] mt-1">
-              Mở lại link mời hoặc tải lại dải ảnh ghép đôi của bạn.
+              Mở lại mã phòng hoặc tải lại dải ảnh ghép đôi của bạn.
             </p>
           </div>
 
@@ -372,6 +376,7 @@ export const LandingShowcase: React.FC<LandingShowcaseProps> = ({
                       {item.creatorName} × {item.friendName || '...'}
                     </p>
                     <p className="text-xs text-[#57534E] mt-0.5 truncate">
+                      <span className="font-mono font-semibold text-[#141413]">{item.id}</span> ·{' '}
                       {item.cityA}{item.cityB ? ` · ${item.cityB}` : ''} ·{' '}
                       {LAYOUT_CONFIG[item.layout]?.shortLabel || '4 Tấm'} ·{' '}
                       {item.status === 'completed' ? 'Đã ghép xong' : 'Đang chờ bạn'}

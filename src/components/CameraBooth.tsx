@@ -791,13 +791,49 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
               : `Nhìn nửa trái của ${partnerName || 'bạn thân'} để căn dáng khớp nhau.`}
           </p>
 
-          {/* Primary Capture Actions Right Under the Wing */}
+          {/* Primary Capture / Create Link Actions Right Under the Wing */}
           <div className="mt-5 flex flex-wrap lg:justify-end gap-2.5 w-full">
+            {allCaptured && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => {
+                  if (!allCaptured || submitting) return;
+                  onSubmit({
+                    name: name.trim() || (mode === 'creator' ? 'Bạn A' : 'Bạn B'),
+                    city: city.trim() || (mode === 'creator' ? 'Hà Nội' : 'Sài Gòn'),
+                    songId,
+                    songLyric: songLyric.trim() || 'LAST CHRISTMAS / I GAVE U MY HEART',
+                    caption: caption.trim() || 'other half · 4 poses · 1 song · 2 cities',
+                    filter,
+                    photos: shots as string[],
+                    layout,
+                    seamStyle,
+                    frameTheme,
+                  });
+                }}
+                className="min-h-[48px] px-6 py-2.5 rounded-xl bg-[#E11D48] text-white text-sm font-semibold hover:bg-[#BE123C] disabled:opacity-45 flex items-center gap-2 transition-all cursor-pointer"
+              >
+                <Check className="w-4 h-4" />
+                <span>
+                  {submitting
+                    ? 'Đang tạo phòng...'
+                    : mode === 'creator'
+                    ? 'Tạo Phòng & Lấy Mã'
+                    : 'Hoàn Thành Ghép Đôi'}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               disabled={!cameraReady || isAutoSequence || countdownLeft !== null}
               onClick={handleStartAutoSequence}
-              className="min-h-[46px] px-5 py-2.5 rounded-xl bg-[#E11D48] text-white text-sm font-semibold hover:bg-[#BE123C] disabled:opacity-45 disabled:cursor-not-allowed flex items-center gap-2 transition-all cursor-pointer"
+              className={`min-h-[46px] px-5 py-2.5 rounded-xl text-sm font-semibold disabled:opacity-45 disabled:cursor-not-allowed flex items-center gap-2 transition-all cursor-pointer ${
+                allCaptured
+                  ? 'border border-[#141413] bg-white text-[#141413] hover:bg-[#141413] hover:text-white'
+                  : 'bg-[#E11D48] text-white hover:bg-[#BE123C]'
+              }`}
             >
               <Play className="w-4 h-4 fill-current" />
               <span>
@@ -1074,10 +1110,10 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
             <Check className="w-4 h-4" />
             <span>
               {submitting
-                ? 'Đang lưu phòng...'
+                ? 'Đang tạo phòng...'
                 : mode === 'creator'
                 ? allCaptured
-                  ? 'Tạo Link Mời Bạn Thân'
+                  ? 'Tạo Phòng & Lấy Mã'
                   : `Cần Chụp Đủ ${completedCount}/${totalShots} Tấm`
                 : allCaptured
                 ? 'Hoàn Thành Ghép Đôi'

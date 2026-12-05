@@ -46,7 +46,7 @@ function downscalePhotoForUrl(dataUrl: string, count: number): Promise<string> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const targetW = count === 1 ? 360 : count === 2 ? 260 : 200;
+      const targetW = count === 1 ? 320 : count === 2 ? 230 : 180;
       const targetH = Math.round(targetW * 1.25);
       const canvas = document.createElement('canvas');
       canvas.width = targetW;
@@ -57,11 +57,11 @@ function downscalePhotoForUrl(dataUrl: string, count: number): Promise<string> {
         return;
       }
       ctx.drawImage(img, 0, 0, targetW, targetH);
-      const webp = canvas.toDataURL('image/webp', 0.52);
+      const webp = canvas.toDataURL('image/webp', 0.48);
       if (webp.startsWith('data:image/webp')) {
         resolve(webp);
       } else {
-        resolve(canvas.toDataURL('image/jpeg', 0.52));
+        resolve(canvas.toDataURL('image/jpeg', 0.48));
       }
     };
     img.onerror = () => resolve(dataUrl);
@@ -170,8 +170,19 @@ export async function unpackBoothFromToken(token: string): Promise<BoothSession 
 }
 
 export function generateLocalBoothId(): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  const bytes = new Uint8Array(10);
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(6);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => chars[b % chars.length]).join('');
+}
+
+export async function packBoothToRoomCode(booth: BoothSession): Promise<string> {
+  const token = await packBoothToToken(booth);
+  return `GD-${token}`;
+}
+
+export async function unpackBoothFromRoomCode(code: string): Promise<BoothSession | null> {
+  const trimmed = code.trim();
+  const token = trimmed.startsWith('GD-') ? trimmed.slice(3) : trimmed;
+  return unpackBoothFromToken(token);
 }

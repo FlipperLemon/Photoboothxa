@@ -14,8 +14,8 @@ import type {
 } from './types/booth';
 import {
   generateLocalBoothId,
-  packBoothToToken,
-  unpackBoothFromToken,
+  packBoothToRoomCode,
+  unpackBoothFromRoomCode,
 } from './utils/boothCodec';
 import {
   loadLocalSessionCache,
@@ -29,31 +29,45 @@ type ViewState =
   | { kind: 'landing' }
   | { kind: 'creating' }
   | { kind: 'loading'; boothId: string }
-  | { kind: 'waiting'; booth: BoothSession; shareUrl: string; isServerless: boolean }
+  | { kind: 'waiting'; booth: BoothSession; roomCode: string; isServerless: boolean }
   | { kind: 'joining'; booth: BoothSession; isServerless: boolean }
-  | { kind: 'completed'; booth: BoothSession; shareUrl: string; isServerless: boolean };
+  | { kind: 'completed'; booth: BoothSession; roomCode: string; isServerless: boolean };
 
-function extractLinkInput(raw: string): { id?: string; token?: string } {
+function extractRoomInput(raw: string): { id?: string; token?: string } {
   const trimmed = raw.trim();
-  const hashMatch = trimmed.match(/#p=([A-Za-z0-9._-]+)/);
+  const gdMatch = trimmed.match(/GD-([A-Za-z0-9._-]+)/);
+  if (gdMatch) {
+    return { token: gdMatch[1] };
+  }
+  if (trimmed.startsWith('z.') || trimmed.startsWith('r.')) {
+    return { token: trimmed };
+  }
+  const hashMatch = trimmed.match(/#(?:join|wait|done|p)=([A-Za-z0-9._-]+)/);
   if (hashMatch) {
     return { token: hashMatch[1] };
   }
   try {
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       const url = new URL(trimmed);
-      if (url.hash.startsWith('#p=')) {
-        return { token: url.hash.slice(3) };
-      }
+      const h = url.hash;
+      const m = h.match(/^#(?:join|wait|done|p)=([A-Za-z0-9._-]+)$/);
+      if (m) return { token: m[1] };
       const param = url.searchParams.get('booth');
-      if (param) return { id: param.trim() };
+      if (param) {
+        const clean = param.trim();
+        return { id: clean.length === 6 ? clean.toUpperCase() : clean };
+      }
     }
   } catch {
     // Fallback
   }
   const paramMatch = trimmed.match(/booth=([A-Za-z0-9_-]+)/);
-  if (paramMatch) return { id: paramMatch[1] };
-  return { id: trimmed };
+  if (paramMatch) {
+    const clean = paramMatch[1].trim();
+    return { id: clean.length === 6 ? clean.toUpperCase() : clean };
+  }
+  const normalized = trimmed.length === 6 ? trimmed.toUpperCase() : trimmed;
+  return { id: normalized };
 }
 
 async function parseJsonSafely<T>(res: Response): Promise<T | null> {
@@ -90,40 +104,40 @@ export default function App() {
   const [apiError, setApiError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
 
-  const setServerUrl = useCallback((boothId: string | null) => {
-    const url = new URL(window.location.href);
-    url.hash = '';
-    if (boothId) {
-      url.searchParams.set('booth', boothId);
-    } else {
-      url.searchParams.delete('booth');
-    }
+  const replaceBrowserUrl = useCallback((targetUrl: string) => {
     try {
-      window.history.replaceState({}, '', url.toString());
+      window.history.replaceState({}, '', targetUrl);
     } catch {
-      // Ignore history restriction
+      // Ignore browser history restrictions
     }
-    return url.toString();
   }, []);
 
-  const setServerlessHashUrl = useCallback((token: string) => {
-    const url = new URL(window.location.href);
-    url.searchParams.delete('booth');
-    url.hash = `p=${token}`;
-    try {
-      window.history.replaceState({}, '', url.toString());
-    } catch {
-      // Ignore history restriction
-    }
+  const clearUrlParams = useCallback(() => {
+    const url = new URL(window.location.origin);
+    replaceBrowserUrl(url.toString());
+  }, [replaceBrowserUrl]);
+
+  const buildServerBoothUrl = useCallback((boothId: string) => {
+    const url = new URL(window.location.origin);
+    url.searchParams.set('booth', boothId);
     return url.toString();
   }, []);
 
   const applyLoadedBooth = useCallback(
     async (
       booth: BoothSession,
-      options: { isServerless: boolean; shareUrl: string; forceFriendMode?: boolean }
+      options: {
+        isServerless: boolean;
+        roomCode: string;
+        forceFriendMode?: boolean;
+      }
     ) => {
       saveLocalSessionCache(booth);
+      if (!options.isServerless) {
+        replaceBrowserUrl(buildServerBoothUrl(booth.id));
+      } else {
+        clearUrlParams();
+      }
 
       if (booth.status === 'completed') {
         setRecentBooths((prev) => {
@@ -144,7 +158,7 @@ export default function App() {
         setView({
           kind: 'completed',
           booth,
-          shareUrl: options.shareUrl,
+          roomCode: options.roomCode,
           isServerless: options.isServerless,
         });
         return;
@@ -159,7 +173,7 @@ export default function App() {
         setView({
           kind: 'waiting',
           booth,
-          shareUrl: options.shareUrl,
+          roomCode: options.roomCode,
           isServerless: options.isServerless,
         });
       } else {
@@ -170,38 +184,39 @@ export default function App() {
         });
       }
     },
-    []
+    [buildServerBoothUrl, clearUrlParams, replaceBrowserUrl]
   );
 
   const openBoothByToken = useCallback(
-    async (token: string, forceFriendMode = false) => {
+    async (token: string, forceFriendMode: boolean) => {
       setJoinError(null);
       setApiError(null);
-      setView({ kind: 'loading', boothId: 'link' });
-      const booth = await unpackBoothFromToken(token);
+      setView({ kind: 'loading', boothId: 'code' });
+      const booth = await unpackBoothFromRoomCode(token);
       if (!booth) {
-        setJoinError('Link mời không hợp lệ hoặc bị cắt ngắn.');
-        setServerUrl(null);
+        setJoinError('Mã phòng không hợp lệ hoặc bị thiếu ký tự khi sao chép.');
+        clearUrlParams();
         setView({ kind: 'landing' });
         return;
       }
-      const shareUrl = setServerlessHashUrl(token);
+
+      const roomCode = token.startsWith('GD-') ? token : `GD-${token}`;
       await applyLoadedBooth(booth, {
         isServerless: true,
-        shareUrl,
+        roomCode,
         forceFriendMode,
       });
     },
-    [applyLoadedBooth, setServerUrl, setServerlessHashUrl]
+    [applyLoadedBooth, clearUrlParams]
   );
 
   const openBoothById = useCallback(
-    async (boothId: string, forceFriendMode = false) => {
+    async (rawId: string, forceFriendMode = false) => {
+      const boothId = rawId.trim().length === 6 ? rawId.trim().toUpperCase() : rawId.trim();
       setJoinError(null);
       setApiError(null);
       setView({ kind: 'loading', boothId });
 
-      // Check local cache first in case we're on static hosting (Vercel)
       const cached = loadLocalSessionCache(boothId);
 
       try {
@@ -209,57 +224,63 @@ export default function App() {
         const data = await parseJsonSafely<{ booth?: BoothSession; error?: string }>(res);
 
         if (res.ok && data?.booth) {
-          const shareUrl = setServerUrl(data.booth.id);
           await applyLoadedBooth(data.booth, {
             isServerless: false,
-            shareUrl,
+            roomCode: data.booth.id,
             forceFriendMode,
           });
           return;
         }
 
         if (cached) {
-          const token = await packBoothToToken(cached);
-          const shareUrl = setServerlessHashUrl(token);
+          const roomCode = await packBoothToRoomCode(cached);
           await applyLoadedBooth(cached, {
             isServerless: true,
-            shareUrl,
+            roomCode,
             forceFriendMode,
           });
           return;
         }
 
-        setJoinError(data?.error || 'Không tìm thấy phòng chụp này.');
-        setServerUrl(null);
+        setJoinError(
+          data?.error || 'Không tìm thấy mã phòng này. Hãy kiểm tra lại mã phòng bạn thân đã gửi nhé.'
+        );
+        clearUrlParams();
         setView({ kind: 'landing' });
       } catch {
         if (cached) {
-          const token = await packBoothToToken(cached);
-          const shareUrl = setServerlessHashUrl(token);
+          const roomCode = await packBoothToRoomCode(cached);
           await applyLoadedBooth(cached, {
             isServerless: true,
-            shareUrl,
+            roomCode,
             forceFriendMode,
           });
           return;
         }
-        setJoinError('Không tìm thấy phòng chụp hoặc máy chủ không phản hồi.');
+        setJoinError('Không tìm thấy mã phòng này hoặc máy chủ không phản hồi.');
         setView({ kind: 'landing' });
       }
     },
-    [applyLoadedBooth, setServerUrl, setServerlessHashUrl]
+    [applyLoadedBooth, clearUrlParams]
   );
 
+  // Support opening ?booth=CODE or legacy #join= links gracefully if visited directly
   useEffect(() => {
     const hash = window.location.hash;
-    if (hash.startsWith('#p=')) {
-      openBoothByToken(hash.slice(3));
+    if (hash.startsWith('#join=') || hash.startsWith('#p=')) {
+      const token = hash.startsWith('#join=') ? hash.slice(6) : hash.slice(3);
+      openBoothByToken(token, true);
+      return;
+    }
+    if (hash.startsWith('#done=') || hash.startsWith('#wait=')) {
+      openBoothByToken(hash.slice(6), false);
       return;
     }
     const params = new URLSearchParams(window.location.search);
     const boothId = params.get('booth');
+    const side = params.get('side');
     if (boothId) {
-      openBoothById(boothId);
+      openBoothById(boothId, side === 'right');
     }
   }, [openBoothById, openBoothByToken]);
 
@@ -273,7 +294,7 @@ export default function App() {
   }) => {
     setApiError(null);
     setJoinError(null);
-    setServerUrl(null);
+    clearUrlParams();
     if (preset) {
       setDraftLayout(preset.layout);
       setDraftSeam(preset.seamStyle);
@@ -293,25 +314,30 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleNavigate = (target: 'home' | 'studio' | 'ideas' | 'recent' | 'how') => {
+  const handleNavigate = (target: 'home' | 'studio' | 'find' | 'ideas' | 'recent' | 'how') => {
     if (target === 'studio') {
       startCreating();
       return;
     }
-    setServerUrl(null);
+    clearUrlParams();
     setView({ kind: 'landing' });
     if (target === 'home') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    const idMap: Record<'ideas' | 'recent' | 'how', string> = {
+    const idMap: Record<'find' | 'ideas' | 'recent' | 'how', string> = {
+      find: 'tim-phong',
       ideas: 'y-tuong',
       how: 'cach-choi',
       recent: 'phong-cua-toi',
     };
     window.setTimeout(() => {
       const el = document.getElementById(idMap[target]);
-      el?.scrollIntoView({ behavior: 'smooth' });
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (target === 'find') {
+        const input = document.getElementById('join-booth-input') as HTMLInputElement | null;
+        input?.focus();
+      }
     }, 60);
   };
 
@@ -368,22 +394,22 @@ export default function App() {
             thumbnailA: booth.photosA[0],
           })
         );
-        const shareUrl = setServerUrl(booth.id);
-        setView({ kind: 'waiting', booth, shareUrl, isServerless: false });
+        replaceBrowserUrl(buildServerBoothUrl(booth.id));
+        setView({ kind: 'waiting', booth, roomCode: booth.id, isServerless: false });
         window.scrollTo({ top: 0, behavior: 'smooth' });
+        setSubmitting(false);
         return;
       }
 
-      // If backend validation rejected the request explicitly (e.g. 400), show message
       if (res.status === 400 && data?.error) {
         setApiError(data.error);
+        setSubmitting(false);
         return;
       }
     } catch {
-      // Network error or static hosting (Vercel) without Express backend -> fallback below
+      // Static deploy or KV unconfigured -> fallback below with self-contained Room Code
     }
 
-    // Serverless Static Mode (Vercel / offline-safe self-contained link)
     try {
       const localBooth: BoothSession = {
         id: generateLocalBoothId(),
@@ -420,12 +446,12 @@ export default function App() {
           thumbnailA: localBooth.photosA[0],
         })
       );
-      const token = await packBoothToToken(localBooth);
-      const shareUrl = setServerlessHashUrl(token);
-      setView({ kind: 'waiting', booth: localBooth, shareUrl, isServerless: true });
+      const roomCode = await packBoothToRoomCode(localBooth);
+      clearUrlParams();
+      setView({ kind: 'waiting', booth: localBooth, roomCode, isServerless: true });
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
-      setApiError('Không thể đóng gói link mời. Vui lòng thử chụp lại.');
+      setApiError('Không thể tạo mã phòng. Vui lòng thử chụp lại.');
     } finally {
       setSubmitting(false);
     }
@@ -506,11 +532,11 @@ export default function App() {
               thumbnailA: finalBooth.photosA[0],
             });
           });
-          const shareUrl = setServerUrl(finalBooth.id);
+          replaceBrowserUrl(buildServerBoothUrl(finalBooth.id));
           setView({
             kind: 'completed',
             booth: finalBooth,
-            shareUrl,
+            roomCode: finalBooth.id,
             isServerless: false,
           });
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -522,7 +548,6 @@ export default function App() {
       }
     }
 
-    // Serverless Static Completion (Vercel)
     try {
       const completedBooth: BoothSession = {
         ...currentBooth,
@@ -553,12 +578,12 @@ export default function App() {
           thumbnailA: completedBooth.photosA[0],
         });
       });
-      const token = await packBoothToToken(completedBooth);
-      const shareUrl = setServerlessHashUrl(token);
+      const roomCode = await packBoothToRoomCode(completedBooth);
+      clearUrlParams();
       setView({
         kind: 'completed',
         booth: completedBooth,
-        shareUrl,
+        roomCode,
         isServerless: true,
       });
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -591,18 +616,18 @@ export default function App() {
             thumbnailA: completed.photosA[0],
           })
         );
-        const shareUrl = setServerUrl(completed.id);
+        replaceBrowserUrl(buildServerBoothUrl(completed.id));
         setView({
           kind: 'completed',
           booth: completed,
-          shareUrl,
+          roomCode: completed.id,
           isServerless: false,
         });
       }
     } catch {
-      // Ignore transient poll errors
+      // Ignore poll errors
     }
-  }, [setServerUrl, view]);
+  }, [buildServerBoothUrl, replaceBrowserUrl, view]);
 
   const handleUpdateCompletedStyle = async (
     currentBooth: BoothSession,
@@ -627,11 +652,10 @@ export default function App() {
         const data = await parseJsonSafely<{ booth?: BoothSession }>(res);
         if (res.ok && data?.booth) {
           saveLocalSessionCache(data.booth);
-          const shareUrl = setServerUrl(data.booth.id);
           setView({
             kind: 'completed',
             booth: data.booth,
-            shareUrl,
+            roomCode: data.booth.id,
             isServerless: false,
           });
           return;
@@ -646,12 +670,11 @@ export default function App() {
       ...patch,
     };
     saveLocalSessionCache(updated);
-    const token = await packBoothToToken(updated);
-    const shareUrl = setServerlessHashUrl(token);
+    const roomCode = await packBoothToRoomCode(updated);
     setView({
       kind: 'completed',
       booth: updated,
-      shareUrl,
+      roomCode,
       isServerless: true,
     });
   };
@@ -666,14 +689,14 @@ export default function App() {
             recentBooths={recentBooths}
             onStartCustom={startCreating}
             onJoinById={(raw) => {
-              const extracted = extractLinkInput(raw);
+              const extracted = extractRoomInput(raw);
               if (extracted.token) {
                 openBoothByToken(extracted.token, true);
               } else if (extracted.id) {
                 openBoothById(extracted.id, true);
               }
             }}
-            onOpenRecent={(id) => openBoothById(id)}
+            onOpenRecent={(id) => openBoothById(id, false)}
             onDeleteRecent={(id) => setRecentBooths(removeRecentBooth(id))}
             joinError={joinError}
           />
@@ -682,10 +705,10 @@ export default function App() {
         {view.kind === 'loading' && (
           <div className="max-w-xl mx-auto px-6 py-24 text-center">
             <p className="font-poster text-2xl font-extrabold uppercase text-[#141413]">
-              Đang mở phòng chụp...
+              Đang tìm phòng chụp...
             </p>
             <p className="text-sm text-[#57534E] mt-2">
-              Đang tải dải ảnh từ bạn thân của bạn.
+              Đang tải dải ảnh từ mã phòng của bạn thân.
             </p>
           </div>
         )}
@@ -715,7 +738,7 @@ export default function App() {
         {view.kind === 'waiting' && (
           <WaitingRoom
             booth={view.booth}
-            inviteUrl={view.shareUrl}
+            roomCode={view.roomCode}
             isServerless={view.isServerless}
             onRefresh={handleRefreshWaiting}
             onTestFriendSide={() => {
@@ -772,7 +795,7 @@ export default function App() {
         {view.kind === 'completed' && (
           <CompletedStudio
             booth={view.booth}
-            shareUrl={view.shareUrl}
+            roomCode={view.roomCode}
             onUpdateStyle={(patch) =>
               handleUpdateCompletedStyle(view.booth, view.isServerless, patch)
             }
@@ -794,10 +817,10 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => handleNavigate('ideas')}
+              onClick={() => handleNavigate('find')}
               className="hover:text-[#141413] cursor-pointer"
             >
-              Gợi ý dáng
+              Tìm Phòng
             </button>
             <button
               type="button"

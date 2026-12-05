@@ -16,7 +16,7 @@ import {
 
 interface CompletedStudioProps {
   booth: BoothSession;
-  shareUrl: string;
+  roomCode: string;
   onUpdateStyle: (patch: {
     seamStyle: SeamStyle;
     frameTheme: FrameTheme;
@@ -35,7 +35,7 @@ const ASPECT_OPTIONS: { id: ExportAspect; label: string; ratioHint: string }[] =
 
 export const CompletedStudio: React.FC<CompletedStudioProps> = ({
   booth,
-  shareUrl,
+  roomCode,
   onUpdateStyle,
   onCreateNew,
 }) => {
@@ -122,8 +122,6 @@ export const CompletedStudio: React.FC<CompletedStudioProps> = ({
     }
   };
 
-  const resultUrl = shareUrl;
-
   const handleShareSocial = async () => {
     try {
       const blob = await exportBoothBlob(booth, {
@@ -145,8 +143,7 @@ export const CompletedStudio: React.FC<CompletedStudioProps> = ({
       if (navigator.share) {
         await navigator.share({
           title: `${booth.creatorName} × ${booth.friendName || 'Bạn thân'} — Góc Đôi`,
-          text: caption,
-          url: resultUrl,
+          text: `${caption}\nMã phòng Góc Đôi: ${roomCode}`,
         });
         return;
       }
@@ -154,7 +151,7 @@ export const CompletedStudio: React.FC<CompletedStudioProps> = ({
       // Fallback
     }
     try {
-      await navigator.clipboard.writeText(resultUrl);
+      await navigator.clipboard.writeText(roomCode);
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 2000);
     } catch {
@@ -162,9 +159,9 @@ export const CompletedStudio: React.FC<CompletedStudioProps> = ({
     }
   };
 
-  const handleCopyResultLink = async () => {
+  const handleCopyRoomCode = async () => {
     try {
-      await navigator.clipboard.writeText(resultUrl);
+      await navigator.clipboard.writeText(roomCode);
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 2000);
     } catch {
@@ -366,11 +363,11 @@ export const CompletedStudio: React.FC<CompletedStudioProps> = ({
 
               <button
                 type="button"
-                onClick={handleCopyResultLink}
+                onClick={handleCopyRoomCode}
                 className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#E5E4DF] bg-white text-[#141413] text-xs font-semibold hover:bg-[#FAF9F6] transition-colors flex items-center justify-center gap-2 cursor-pointer"
               >
                 {copiedLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                <span>{copiedLink ? 'Đã Chép Link' : 'Chép Link Kết Quả'}</span>
+                <span>{copiedLink ? 'Đã Chép Mã' : 'Sao Chép Mã Phòng'}</span>
               </button>
             </div>
           </div>

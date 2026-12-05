@@ -1,7 +1,7 @@
 import React from 'react';
 
 interface HeaderProps {
-  onNavigate: (target: 'home' | 'studio' | 'ideas' | 'recent' | 'how') => void;
+  onNavigate: (target: 'home' | 'studio' | 'find' | 'ideas' | 'recent' | 'how') => void;
   onStartCapture: () => void;
 }
 
@@ -30,17 +30,17 @@ export const Header: React.FC<HeaderProps> = ({ onNavigate, onStartCapture }) =>
           </button>
           <button
             type="button"
+            onClick={() => onNavigate('find')}
+            className="hover:text-[#141413] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Tìm Phòng
+          </button>
+          <button
+            type="button"
             onClick={() => onNavigate('ideas')}
             className="hover:text-[#141413] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Cảm Hứng Dáng
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('how')}
-            className="hover:text-[#141413] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Cách Ghép
           </button>
           <button
             type="button"
