@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Barlow Condensed", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+}
+
+.font-poster {
+  font-family: var(--font-display);
+}
+
+/* Torn paper top & bottom edges for the photostrip */
+.torn-strip-paper {
+  position: relative;
+  background-color: #ffffff;
+  filter: drop-shadow(0 12px 28px rgba(20, 20, 19, 0.1));
+}
+
+.torn-edge-top {
+  height: 10px;
+  width: 100%;
+  background-color: #ffffff;
+  clip-path: polygon(
+    0% 100%, 2% 35%, 5% 85%, 8% 20%, 11% 75%, 14% 30%, 17% 90%, 20% 25%,
+    23% 80%, 26% 15%, 29% 70%, 32% 40%, 35% 95%, 38% 25%, 41% 75%, 44% 35%,
+    47% 85%, 50% 20%, 53% 80%, 56% 30%, 59% 90%, 62% 25%, 65% 75%, 68% 40%,
+    71% 85%, 74% 20%, 77% 75%, 80% 35%, 83% 90%, 86% 25%, 89% 80%, 92% 30%,
+    95% 85%, 98% 35%, 100% 100%
+  );
+}
+
+.torn-edge-bottom {
+  height: 10px;
+  width: 100%;
+  background-color: #ffffff;
+  clip-path: polygon(
+    0% 0%, 3% 70%, 6% 20%, 9% 80%, 12% 30%, 15% 85%, 18% 15%, 21% 75%,
+    24% 25%, 27% 90%, 30% 30%, 33% 70%, 36% 15%, 39% 80%, 42% 35%, 45% 85%,
+    48% 20%, 51% 75%, 54% 30%, 57% 90%, 60% 25%, 63% 75%, 66% 15%, 69% 85%,
+    72% 30%, 75% 80%, 78% 25%, 81% 75%, 84% 15%, 87% 85%, 90% 30%, 93% 75%,
+    96% 25%, 100% 0%
+  );
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d6d3cd;
+  border-radius: 3px;
+}
