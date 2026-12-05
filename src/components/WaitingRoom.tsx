@@ -1,7 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Camera, Check, Copy, RefreshCw, Share2, Star } from 'lucide-react';
+import {
+  Camera,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  RefreshCw,
+  Share2,
+  Star,
+} from 'lucide-react';
 import { LAYOUT_CONFIG, type BoothSession } from '../types/booth';
+import { downloadFilteredSinglePhoto } from '../utils/photoDownload';
 import { DuoPreviewCard } from './DuoPreviewCard';
 
 interface WaitingRoomProps {
@@ -126,33 +136,55 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-        <div className="lg:col-span-6 flex flex-col sm:flex-row items-center justify-center gap-6">
-          <div className="hidden sm:flex flex-col items-start shrink-0">
-            <span className="text-[11px] font-medium text-[#6D6960] mb-1.5">other half</span>
-            <Star className="w-6 h-6 fill-[#141413] text-[#141413] mb-2" />
-            <div className="font-poster text-3xl font-extrabold uppercase tracking-tight leading-[0.95] text-[#141413]">
-              <div>{booth.photosA.length} POSES</div>
-              <div>1 SONG</div>
-              <div>2 CITIES</div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="lg:col-span-6 flex flex-col items-center gap-4">
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-6 w-full">
+            <div className="hidden sm:flex flex-col items-start shrink-0">
+              <span className="text-[11px] font-medium text-[#6D6960] mb-1.5">other half</span>
+              <Star className="w-6 h-6 fill-[#141413] text-[#141413] mb-2" />
+              <div className="font-poster text-3xl font-extrabold uppercase tracking-tight leading-[0.95] text-[#141413]">
+                <div>{booth.photosA.length} POSES</div>
+                <div>1 SONG</div>
+                <div>2 CITIES</div>
+              </div>
+              <div className="mt-4 font-poster text-xl font-bold uppercase text-[#57534E] leading-tight">
+                {lyricLines.map((l, i) => (
+                  <div key={i}>{l}</div>
+                ))}
+              </div>
             </div>
-            <div className="mt-4 font-poster text-xl font-bold uppercase text-[#57534E] leading-tight">
-              {lyricLines.map((l, i) => (
-                <div key={i}>{l}</div>
-              ))}
-            </div>
+
+            <DuoPreviewCard
+              layout={booth.layout}
+              seamStyle={booth.seamStyle}
+              frameTheme={booth.frameTheme}
+              filterA={booth.filterA}
+              creatorName={booth.creatorName}
+              cityA={booth.cityA}
+              caption={booth.caption}
+              photosA={booth.photosA}
+            />
           </div>
 
-          <DuoPreviewCard
-            layout={booth.layout}
-            seamStyle={booth.seamStyle}
-            frameTheme={booth.frameTheme}
-            filterA={booth.filterA}
-            creatorName={booth.creatorName}
-            cityA={booth.cityA}
-            caption={booth.caption}
-            photosA={booth.photosA}
-          />
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {booth.photosA.map((src, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() =>
+                  downloadFilteredSinglePhoto(
+                    src,
+                    booth.filterA,
+                    `goc-doi-${booth.id}-anh-${idx + 1}.png`
+                  )
+                }
+                className="min-h-[36px] px-3 py-1.5 rounded-lg border border-[#E5E4DF] bg-white text-xs font-medium text-[#141413] hover:bg-[#141413] hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Lưu Ảnh {idx + 1}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="lg:col-span-6 bg-white rounded-2xl border border-[#E5E4DF] p-5 sm:p-6 space-y-6">
@@ -203,7 +235,7 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
                 <p className="text-xs text-[#57534E] mt-1 leading-relaxed">
                   {canRenderQr
                     ? 'Gửi qua Messenger, Zalo hoặc Instagram. Trang này tự cập nhật ngay khi bạn ấy hoàn thành nửa phải.'
-                    : 'Ảnh của bạn đã được đóng gói sẵn trong đường link để chạy mượt trên máy chủ tĩnh (Vercel). Hãy bấm Sao Chép Link hoặc Gửi Link Ngay cho bạn thân.'}
+                    : 'Ảnh bạn vừa chụp đã được đóng gói sẵn trong link này để chạy mượt trên Vercel mà không cần server. Mở link này sẽ thấy ảnh của bạn nằm bên trái sẵn sàng cho bạn thân chụp tiếp.'}
                 </p>
               </div>
 
@@ -216,6 +248,16 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
                   <Share2 className="w-3.5 h-3.5" />
                   <span>Gửi Link Ngay</span>
                 </button>
+
+                <a
+                  href={inviteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[40px] px-4 py-2 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] text-xs font-semibold text-[#141413] hover:bg-[#F1EFE9] transition-colors flex items-center gap-2"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Mở Thử Link Mới</span>
+                </a>
 
                 {!isServerless && (
                   <button
@@ -234,7 +276,7 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
 
           <div className="pt-5 border-t border-[#E5E4DF] flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs text-[#57534E]">
-              Muốn tự chụp luôn cả 2 bên để thử?
+              Muốn tự chụp tiếp nửa bên phải ngay trên máy này?
             </span>
 
             <button

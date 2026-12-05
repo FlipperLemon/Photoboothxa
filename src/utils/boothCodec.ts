@@ -46,7 +46,7 @@ function downscalePhotoForUrl(dataUrl: string, count: number): Promise<string> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const targetW = count === 1 ? 360 : count === 2 ? 280 : 230;
+      const targetW = count === 1 ? 360 : count === 2 ? 260 : 200;
       const targetH = Math.round(targetW * 1.25);
       const canvas = document.createElement('canvas');
       canvas.width = targetW;
@@ -57,11 +57,11 @@ function downscalePhotoForUrl(dataUrl: string, count: number): Promise<string> {
         return;
       }
       ctx.drawImage(img, 0, 0, targetW, targetH);
-      const webp = canvas.toDataURL('image/webp', 0.58);
+      const webp = canvas.toDataURL('image/webp', 0.52);
       if (webp.startsWith('data:image/webp')) {
         resolve(webp);
       } else {
-        resolve(canvas.toDataURL('image/jpeg', 0.58));
+        resolve(canvas.toDataURL('image/jpeg', 0.52));
       }
     };
     img.onerror = () => resolve(dataUrl);

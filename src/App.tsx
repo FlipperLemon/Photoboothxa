@@ -98,7 +98,11 @@ export default function App() {
     } else {
       url.searchParams.delete('booth');
     }
-    window.history.replaceState({}, '', url.toString());
+    try {
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore history restriction
+    }
     return url.toString();
   }, []);
 
@@ -106,7 +110,11 @@ export default function App() {
     const url = new URL(window.location.href);
     url.searchParams.delete('booth');
     url.hash = `p=${token}`;
-    window.history.replaceState({}, '', url.toString());
+    try {
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore history restriction
+    }
     return url.toString();
   }, []);
 

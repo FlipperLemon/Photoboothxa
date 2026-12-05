@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Camera,
   Check,
+  Download,
   Eye,
   EyeOff,
   FlipHorizontal2,
@@ -24,6 +25,7 @@ import {
   type FrameTheme,
   type SeamStyle,
 } from '../types/booth';
+import { downloadFilteredSinglePhoto } from '../utils/photoDownload';
 
 interface CameraBoothProps {
   mode: 'creator' | 'friend';
@@ -669,23 +671,41 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
                         </div>
                       )}
 
-                      {/* Retake hover badge if already snapped */}
+                      {/* Retake & Save hover badges if already snapped */}
                       {capturedShot && isActive && countdownLeft === null && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setShots((prev) => {
-                              const next = [...prev];
-                              next[index] = null;
-                              return next;
-                            });
-                          }}
-                          className="absolute bottom-1.5 left-1.5 px-2 py-1 rounded bg-black/75 text-white text-[10px] font-medium flex items-center gap-1 hover:bg-black cursor-pointer"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                          <span>Chụp lại</span>
-                        </button>
+                        <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShots((prev) => {
+                                const next = [...prev];
+                                next[index] = null;
+                                return next;
+                              });
+                            }}
+                            className="px-2 py-1 rounded bg-black/75 text-white text-[10px] font-medium flex items-center gap-1 hover:bg-black cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Chụp lại</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              downloadFilteredSinglePhoto(
+                                capturedShot,
+                                filter,
+                                `goc-doi-anh-${index + 1}.png`
+                              );
+                            }}
+                            title={`Lưu ảnh khung ${index + 1}`}
+                            className="px-2 py-1 rounded bg-black/75 text-white text-[10px] font-medium flex items-center gap-1 hover:bg-black cursor-pointer"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>Lưu</span>
+                          </button>
+                        </div>
                       )}
 
                       {/* Shutter Flash */}
@@ -702,6 +722,31 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
               style={{ backgroundColor: frameTheme === 'checkered' ? '#FAF9F6' : themeColors.bg }}
             />
           </div>
+
+          {/* Individual Photo Save Bar */}
+          {completedCount > 0 && (
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
+              {shots.map((shot, idx) =>
+                shot ? (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() =>
+                      downloadFilteredSinglePhoto(
+                        shot,
+                        filter,
+                        `goc-doi-anh-${idx + 1}.png`
+                      )
+                    }
+                    className="min-h-[34px] px-3 py-1 rounded-lg border border-[#E5E4DF] bg-white text-xs font-medium text-[#141413] hover:bg-[#141413] hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Lưu Ảnh {idx + 1}</span>
+                  </button>
+                ) : null
+              )}
+            </div>
+          )}
         </div>
 
         {/* RIGHT WING: SONG LYRICS + 4 PROGRESS DASHES */}
