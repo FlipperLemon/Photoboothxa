@@ -1018,7 +1018,7 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
             onChange={(e) => setCaption(e.target.value)}
             aria-label="Chú thích chân trang ảnh"
             placeholder="Lời nhắn dưới dải ảnh..."
-            className="flex-1 h-11 px-3.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] text-sm text-[#141413] focus:outline-none focus:border-[#141413]"
+            className="w-full sm:flex-1 h-11 min-h-[44px] px-3.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] text-sm text-[#141413] focus:outline-none focus:border-[#141413]"
           />
 
           <button

@@ -16,6 +16,7 @@ import {
 
 interface CompletedStudioProps {
   booth: BoothSession;
+  shareUrl: string;
   onUpdateStyle: (patch: {
     seamStyle: SeamStyle;
     frameTheme: FrameTheme;
@@ -34,6 +35,7 @@ const ASPECT_OPTIONS: { id: ExportAspect; label: string; ratioHint: string }[] =
 
 export const CompletedStudio: React.FC<CompletedStudioProps> = ({
   booth,
+  shareUrl,
   onUpdateStyle,
   onCreateNew,
 }) => {
@@ -120,7 +122,7 @@ export const CompletedStudio: React.FC<CompletedStudioProps> = ({
     }
   };
 
-  const resultUrl = `${window.location.origin}/?booth=${encodeURIComponent(booth.id)}`;
+  const resultUrl = shareUrl;
 
   const handleShareSocial = async () => {
     try {

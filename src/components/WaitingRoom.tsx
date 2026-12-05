@@ -6,6 +6,8 @@ import { DuoPreviewCard } from './DuoPreviewCard';
 
 interface WaitingRoomProps {
   booth: BoothSession;
+  inviteUrl: string;
+  isServerless: boolean;
   onRefresh: () => Promise<void>;
   onTestFriendSide: () => void;
   onCreateNew: () => void;
@@ -13,6 +15,8 @@ interface WaitingRoomProps {
 
 export const WaitingRoom: React.FC<WaitingRoomProps> = ({
   booth,
+  inviteUrl,
+  isServerless,
   onRefresh,
   onTestFriendSide,
   onCreateNew,
@@ -21,7 +25,8 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
   const [qrUrl, setQrUrl] = useState<string>('');
   const [checking, setChecking] = useState(false);
 
-  const inviteUrl = `${window.location.origin}/?booth=${encodeURIComponent(booth.id)}`;
+  const canRenderQr = !isServerless && inviteUrl.length <= 2000;
+
   const lyricLines = booth.songLyric
     .split(/\n|\//)
     .map((s) => s.trim())
@@ -29,6 +34,10 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
     .slice(0, 3);
 
   useEffect(() => {
+    if (!canRenderQr) {
+      setQrUrl('');
+      return;
+    }
     QRCode.toDataURL(inviteUrl, {
       width: 240,
       margin: 2,
@@ -39,14 +48,15 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
     })
       .then((url) => setQrUrl(url))
       .catch(() => setQrUrl(''));
-  }, [inviteUrl]);
+  }, [canRenderQr, inviteUrl]);
 
   useEffect(() => {
+    if (isServerless) return;
     const id = window.setInterval(() => {
       onRefresh().catch(() => {});
     }, 3500);
     return () => window.clearInterval(id);
-  }, [onRefresh]);
+  }, [isServerless, onRefresh]);
 
   const handleCopy = async () => {
     try {
@@ -82,6 +92,7 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
   };
 
   const handleManualCheck = async () => {
+    if (isServerless) return;
     setChecking(true);
     try {
       await onRefresh();
@@ -116,7 +127,6 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-        {/* Left: Mini Editorial Context + Torn Strip Preview */}
         <div className="lg:col-span-6 flex flex-col sm:flex-row items-center justify-center gap-6">
           <div className="hidden sm:flex flex-col items-start shrink-0">
             <span className="text-[11px] font-medium text-[#6D6960] mb-1.5">other half</span>
@@ -145,8 +155,7 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
           />
         </div>
 
-        {/* Right: Invite Link & QR Share Controls */}
-        <div className="lg:col-span-6 bg-white rounded-2xl border border-[#E5E4DF] p-6 space-y-6">
+        <div className="lg:col-span-6 bg-white rounded-2xl border border-[#E5E4DF] p-5 sm:p-6 space-y-6">
           <div>
             <h2 className="font-poster text-2xl font-extrabold uppercase tracking-tight text-[#141413]">
               Link mời chụp nửa còn lại
@@ -162,7 +171,7 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
                 value={inviteUrl}
                 aria-label="Link mời ghép đôi"
                 onClick={(e) => (e.target as HTMLInputElement).select()}
-                className="flex-1 h-11 px-3.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] font-mono text-xs text-[#141413] focus:outline-none"
+                className="w-full sm:flex-1 h-11 min-h-[44px] px-3.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] font-mono text-xs text-[#141413] focus:outline-none"
               />
               <button
                 type="button"
@@ -176,7 +185,7 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
           </div>
 
           <div className="pt-5 border-t border-[#E5E4DF] flex flex-col sm:flex-row items-center gap-5">
-            {qrUrl ? (
+            {canRenderQr && qrUrl && (
               <div className="p-2.5 rounded-xl border border-[#E5E4DF] bg-[#FAF9F6] shrink-0">
                 <img
                   src={qrUrl}
@@ -184,17 +193,17 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
                   className="w-32 h-32 block"
                 />
               </div>
-            ) : (
-              <div className="w-36 h-36 rounded-xl bg-[#FAF9F6] border border-[#E5E4DF] shrink-0" />
             )}
 
-            <div className="space-y-3 flex-1">
+            <div className="space-y-3 flex-1 w-full">
               <div>
                 <h3 className="text-sm font-semibold text-[#141413]">
-                  Quét mã QR bằng điện thoại
+                  {canRenderQr ? 'Quét mã QR hoặc gửi link' : 'Gửi link trực tiếp cho bạn thân'}
                 </h3>
                 <p className="text-xs text-[#57534E] mt-1 leading-relaxed">
-                  Gửi qua Messenger, Zalo hoặc Instagram. Trang này tự cập nhật ngay khi bạn ấy hoàn thành nửa phải.
+                  {canRenderQr
+                    ? 'Gửi qua Messenger, Zalo hoặc Instagram. Trang này tự cập nhật ngay khi bạn ấy hoàn thành nửa phải.'
+                    : 'Ảnh của bạn đã được đóng gói sẵn trong đường link để chạy mượt trên máy chủ tĩnh (Vercel). Hãy bấm Sao Chép Link hoặc Gửi Link Ngay cho bạn thân.'}
                 </p>
               </div>
 
@@ -208,22 +217,24 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
                   <span>Gửi Link Ngay</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleManualCheck}
-                  disabled={checking}
-                  className="min-h-[40px] px-4 py-2 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] text-xs font-semibold text-[#141413] hover:bg-[#F1EFE9] transition-colors flex items-center gap-2 cursor-pointer"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
-                  <span>Kiểm Tra Trạng Thái</span>
-                </button>
+                {!isServerless && (
+                  <button
+                    type="button"
+                    onClick={handleManualCheck}
+                    disabled={checking}
+                    className="min-h-[40px] px-4 py-2 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] text-xs font-semibold text-[#141413] hover:bg-[#F1EFE9] transition-colors flex items-center gap-2 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
+                    <span>Kiểm Tra Trạng Thái</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
 
           <div className="pt-5 border-t border-[#E5E4DF] flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs text-[#57534E]">
-              Muốn tự test ngay trên máy này?
+              Muốn tự chụp luôn cả 2 bên để thử?
             </span>
 
             <button
