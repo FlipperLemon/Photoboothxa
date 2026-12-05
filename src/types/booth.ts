@@ -35,6 +35,8 @@ export interface BoothSession {
   status: BoothStatus;
   createdAt: string;
   completedAt: string | null;
+  expiresAt?: string;
+  storageMode?: 'supabase' | 'kv' | 'local';
 }
 
 export interface LocalBoothSummary {
@@ -47,7 +49,7 @@ export interface LocalBoothSummary {
   cityB: string | null;
   status: BoothStatus;
   createdAt: string;
-  thumbnailA: string;
+  expiresAt?: string;
 }
 
 export const SONG_PRESETS: SongPreset[] = [

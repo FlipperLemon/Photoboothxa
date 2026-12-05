@@ -875,6 +875,12 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
             />
           </div>
 
+          {errorMessage && (
+            <div className="mt-3 p-3 rounded-lg bg-[#FFF1F2] border border-[#FECDD3] text-xs text-[#9F1239] w-full text-left">
+              {errorMessage}
+            </div>
+          )}
+
           {cameraError && (
             <div className="mt-3 p-3 rounded-lg bg-white border border-[#E5E4DF] text-xs text-[#57534E] flex items-center justify-between gap-3 w-full">
               <span className="text-left">{cameraError}</span>

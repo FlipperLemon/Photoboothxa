@@ -212,7 +212,7 @@ export const LandingShowcase: React.FC<LandingShowcaseProps> = ({
                     type="text"
                     value={joinInput}
                     onChange={(e) => setJoinInput(e.target.value)}
-                    placeholder="Dán mã phòng (vd: 7K9P2M hoặc GD-...)..."
+                    placeholder="Nhập mã phòng (vd: 7K9P2M) hoặc link mời..."
                     className="w-full h-11 min-h-[44px] pl-9 pr-3 rounded-lg border border-[#E5E4DF] bg-white text-sm font-mono text-[#141413] focus:outline-none focus:border-[#141413]"
                   />
                 </div>
@@ -365,18 +365,17 @@ export const LandingShowcase: React.FC<LandingShowcaseProps> = ({
                   key={item.id}
                   className="rounded-xl border border-[#E5E4DF] bg-[#FAF9F6] p-4 flex items-center gap-4"
                 >
-                  <img
-                    src={item.thumbnailA}
-                    alt={`Xem trước phòng ${item.id}`}
-                    referrerPolicy="no-referrer"
-                    className="w-16 h-20 object-cover rounded-lg border border-[#E5E4DF] shrink-0"
-                  />
+                  <div className="w-16 h-20 rounded-lg border border-[#E5E4DF] bg-white flex flex-col items-center justify-center shrink-0">
+                    <span className="text-[10px] uppercase tracking-wider text-[#6D6960]">Mã</span>
+                    <span className="font-mono text-xs font-bold text-[#141413] tracking-wider">
+                      {item.id}
+                    </span>
+                  </div>
                   <div className="min-w-0 flex-1">
                     <p className="font-poster text-base font-extrabold uppercase text-[#141413] truncate">
                       {item.creatorName} × {item.friendName || '...'}
                     </p>
                     <p className="text-xs text-[#57534E] mt-0.5 truncate">
-                      <span className="font-mono font-semibold text-[#141413]">{item.id}</span> ·{' '}
                       {item.cityA}{item.cityB ? ` · ${item.cityB}` : ''} ·{' '}
                       {LAYOUT_CONFIG[item.layout]?.shortLabel || '4 Tấm'} ·{' '}
                       {item.status === 'completed' ? 'Đã ghép xong' : 'Đang chờ bạn'}

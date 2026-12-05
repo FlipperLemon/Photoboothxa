@@ -2,10 +2,12 @@ import {
   LAYOUT_COUNTS,
   VALID_FILTERS,
   isKvConfigured,
+  isSupabaseConfigured,
   kvGetBooth,
   kvSaveBooth,
   normalizeRoomCode,
   sanitizeText,
+  supabaseCompleteBooth,
   validatePhotoArray,
   type VercelApiRequest,
   type VercelApiResponse,
@@ -18,13 +20,64 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
     return;
   }
 
-  if (!isKvConfigured()) {
-    res.status(503).json({ error: 'KV_NOT_CONFIGURED' });
+  const useSupabase = isSupabaseConfigured();
+  const useKv = isKvConfigured();
+
+  if (!useSupabase && !useKv) {
+    res.status(503).json({
+      error: 'Chưa cấu hình Supabase trên Vercel.',
+      code: 'SUPABASE_NOT_CONFIGURED',
+    });
     return;
   }
 
   const rawId = Array.isArray(req.query?.id) ? req.query?.id[0] : req.query?.id;
   const id = normalizeRoomCode(rawId);
+  const body = (req.body || {}) as Record<string, unknown>;
+  const filterB = body.filterB as FilterPreset;
+
+  if (!VALID_FILTERS.has(filterB)) {
+    res.status(400).json({ error: 'Bộ lọc màu không hợp lệ.' });
+    return;
+  }
+
+  const friendName = sanitizeText(body.friendName, 'Bạn B', 32);
+  const cityB = sanitizeText(body.cityB, 'Sài Gòn', 32);
+  const caption =
+    typeof body.caption === 'string' && body.caption.trim()
+      ? sanitizeText(body.caption, '', 80)
+      : undefined;
+
+  if (useSupabase) {
+    if (!Array.isArray(body.photosB)) {
+      res.status(400).json({ error: 'Thiếu dữ liệu ảnh nửa bên phải.' });
+      return;
+    }
+    const photosB = validatePhotoArray(body.photosB, body.photosB.length);
+    if (!photosB) {
+      res.status(400).json({ error: 'Định dạng ảnh không hợp lệ (JPEG/PNG/WebP dưới 1MB).' });
+      return;
+    }
+    try {
+      const result = await supabaseCompleteBooth(id, {
+        friendName,
+        cityB,
+        filterB,
+        photosB,
+        caption,
+      });
+      if (result.errorStatus) {
+        res.status(result.errorStatus).json({ error: result.errorMessage });
+        return;
+      }
+      res.status(200).json({ booth: result.booth });
+      return;
+    } catch (err) {
+      console.error('Supabase complete booth error:', err);
+      res.status(500).json({ error: 'Không thể lưu ảnh nửa phải lên Supabase.' });
+      return;
+    }
+  }
 
   try {
     const existing = await kvGetBooth(id);
@@ -34,13 +87,6 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
     }
     if (existing.status === 'completed') {
       res.status(409).json({ error: 'Phòng chụp này đã hoàn thành ghép đôi rồi.' });
-      return;
-    }
-
-    const body = (req.body || {}) as Record<string, unknown>;
-    const filterB = body.filterB as FilterPreset;
-    if (!VALID_FILTERS.has(filterB)) {
-      res.status(400).json({ error: 'Bộ lọc màu không hợp lệ.' });
       return;
     }
 
@@ -55,14 +101,11 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
 
     const updated: BoothSession = {
       ...existing,
-      friendName: sanitizeText(body.friendName, 'Bạn B', 32),
-      cityB: sanitizeText(body.cityB, 'Sài Gòn', 32),
+      friendName,
+      cityB,
       filterB,
       photosB,
-      caption:
-        typeof body.caption === 'string' && body.caption.trim()
-          ? sanitizeText(body.caption, existing.caption, 80)
-          : existing.caption,
+      caption: caption ?? existing.caption,
       status: 'completed',
       completedAt: new Date().toISOString(),
     };
@@ -70,6 +113,6 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
     await kvSaveBooth(updated);
     res.status(200).json({ booth: updated });
   } catch {
-    res.status(503).json({ error: 'KV_STORE_FAILED' });
+    res.status(503).json({ error: 'Không thể hoàn tất ghép ảnh.' });
   }
 }

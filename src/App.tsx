@@ -13,15 +13,8 @@ import type {
   SeamStyle,
 } from './types/booth';
 import {
-  generateLocalBoothId,
-  packBoothToRoomCode,
-  unpackBoothFromRoomCode,
-} from './utils/boothCodec';
-import {
-  loadLocalSessionCache,
   loadRecentBooths,
   removeRecentBooth,
-  saveLocalSessionCache,
   saveRecentBooth,
 } from './utils/storage';
 
@@ -29,45 +22,30 @@ type ViewState =
   | { kind: 'landing' }
   | { kind: 'creating' }
   | { kind: 'loading'; boothId: string }
-  | { kind: 'waiting'; booth: BoothSession; roomCode: string; isServerless: boolean }
-  | { kind: 'joining'; booth: BoothSession; isServerless: boolean }
-  | { kind: 'completed'; booth: BoothSession; roomCode: string; isServerless: boolean };
+  | { kind: 'waiting'; booth: BoothSession }
+  | { kind: 'joining'; booth: BoothSession }
+  | { kind: 'completed'; booth: BoothSession };
 
-function extractRoomInput(raw: string): { id?: string; token?: string } {
+function extractRoomCode(raw: string): string {
   const trimmed = raw.trim();
-  const gdMatch = trimmed.match(/GD-([A-Za-z0-9._-]+)/);
-  if (gdMatch) {
-    return { token: gdMatch[1] };
-  }
-  if (trimmed.startsWith('z.') || trimmed.startsWith('r.')) {
-    return { token: trimmed };
-  }
-  const hashMatch = trimmed.match(/#(?:join|wait|done|p)=([A-Za-z0-9._-]+)/);
-  if (hashMatch) {
-    return { token: hashMatch[1] };
-  }
   try {
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       const url = new URL(trimmed);
-      const h = url.hash;
-      const m = h.match(/^#(?:join|wait|done|p)=([A-Za-z0-9._-]+)$/);
-      if (m) return { token: m[1] };
-      const param = url.searchParams.get('booth');
+      const param = url.searchParams.get('room') || url.searchParams.get('booth');
       if (param) {
         const clean = param.trim();
-        return { id: clean.length === 6 ? clean.toUpperCase() : clean };
+        return clean.length >= 6 && clean.length <= 12 ? clean.toUpperCase() : clean;
       }
     }
   } catch {
     // Fallback
   }
-  const paramMatch = trimmed.match(/booth=([A-Za-z0-9_-]+)/);
+  const paramMatch = trimmed.match(/(?:room|booth)=([A-Za-z0-9_-]+)/);
   if (paramMatch) {
     const clean = paramMatch[1].trim();
-    return { id: clean.length === 6 ? clean.toUpperCase() : clean };
+    return clean.length >= 6 && clean.length <= 12 ? clean.toUpperCase() : clean;
   }
-  const normalized = trimmed.length === 6 ? trimmed.toUpperCase() : trimmed;
-  return { id: normalized };
+  return trimmed.length >= 6 && trimmed.length <= 12 ? trimmed.toUpperCase() : trimmed;
 }
 
 async function parseJsonSafely<T>(res: Response): Promise<T | null> {
@@ -79,6 +57,20 @@ async function parseJsonSafely<T>(res: Response): Promise<T | null> {
     return (await res.json()) as T;
   } catch {
     return null;
+  }
+}
+
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  timeoutMs = 15000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 
@@ -117,27 +109,15 @@ export default function App() {
     replaceBrowserUrl(url.toString());
   }, [replaceBrowserUrl]);
 
-  const buildServerBoothUrl = useCallback((boothId: string) => {
+  const buildShareLink = useCallback((boothId: string) => {
     const url = new URL(window.location.origin);
-    url.searchParams.set('booth', boothId);
+    url.searchParams.set('room', boothId);
     return url.toString();
   }, []);
 
   const applyLoadedBooth = useCallback(
-    async (
-      booth: BoothSession,
-      options: {
-        isServerless: boolean;
-        roomCode: string;
-        forceFriendMode?: boolean;
-      }
-    ) => {
-      saveLocalSessionCache(booth);
-      if (!options.isServerless) {
-        replaceBrowserUrl(buildServerBoothUrl(booth.id));
-      } else {
-        clearUrlParams();
-      }
+    (booth: BoothSession, forceFriendMode: boolean) => {
+      replaceBrowserUrl(buildShareLink(booth.id));
 
       if (booth.status === 'completed') {
         setRecentBooths((prev) => {
@@ -152,15 +132,10 @@ export default function App() {
             cityB: booth.cityB,
             status: 'completed',
             createdAt: booth.createdAt,
-            thumbnailA: booth.photosA[0],
+            expiresAt: booth.expiresAt,
           });
         });
-        setView({
-          kind: 'completed',
-          booth,
-          roomCode: options.roomCode,
-          isServerless: options.isServerless,
-        });
+        setView({ kind: 'completed', booth });
         return;
       }
 
@@ -169,120 +144,60 @@ export default function App() {
         (item) => item.id === booth.id && item.role === 'creator'
       );
 
-      if (isCreatorOnThisBrowser && !options.forceFriendMode) {
-        setView({
-          kind: 'waiting',
-          booth,
-          roomCode: options.roomCode,
-          isServerless: options.isServerless,
-        });
+      if (isCreatorOnThisBrowser && !forceFriendMode) {
+        setView({ kind: 'waiting', booth });
       } else {
-        setView({
-          kind: 'joining',
-          booth,
-          isServerless: options.isServerless,
-        });
+        setView({ kind: 'joining', booth });
       }
     },
-    [buildServerBoothUrl, clearUrlParams, replaceBrowserUrl]
-  );
-
-  const openBoothByToken = useCallback(
-    async (token: string, forceFriendMode: boolean) => {
-      setJoinError(null);
-      setApiError(null);
-      setView({ kind: 'loading', boothId: 'code' });
-      const booth = await unpackBoothFromRoomCode(token);
-      if (!booth) {
-        setJoinError('Mã phòng không hợp lệ hoặc bị thiếu ký tự khi sao chép.');
-        clearUrlParams();
-        setView({ kind: 'landing' });
-        return;
-      }
-
-      const roomCode = token.startsWith('GD-') ? token : `GD-${token}`;
-      await applyLoadedBooth(booth, {
-        isServerless: true,
-        roomCode,
-        forceFriendMode,
-      });
-    },
-    [applyLoadedBooth, clearUrlParams]
+    [buildShareLink, replaceBrowserUrl]
   );
 
   const openBoothById = useCallback(
     async (rawId: string, forceFriendMode = false) => {
-      const boothId = rawId.trim().length === 6 ? rawId.trim().toUpperCase() : rawId.trim();
+      const boothId = extractRoomCode(rawId);
+      if (!boothId) return;
+
       setJoinError(null);
       setApiError(null);
       setView({ kind: 'loading', boothId });
 
-      const cached = loadLocalSessionCache(boothId);
-
       try {
-        const res = await fetch(`/api/booths/${encodeURIComponent(boothId)}`);
+        const res = await fetchWithTimeout(`/api/booths/${encodeURIComponent(boothId)}`);
         const data = await parseJsonSafely<{ booth?: BoothSession; error?: string }>(res);
 
         if (res.ok && data?.booth) {
-          await applyLoadedBooth(data.booth, {
-            isServerless: false,
-            roomCode: data.booth.id,
-            forceFriendMode,
-          });
+          applyLoadedBooth(data.booth, forceFriendMode);
           return;
         }
 
-        if (cached) {
-          const roomCode = await packBoothToRoomCode(cached);
-          await applyLoadedBooth(cached, {
-            isServerless: true,
-            roomCode,
-            forceFriendMode,
-          });
-          return;
+        if (res.status === 404 || res.status === 410) {
+          setRecentBooths(removeRecentBooth(boothId));
         }
 
         setJoinError(
-          data?.error || 'Không tìm thấy mã phòng này. Hãy kiểm tra lại mã phòng bạn thân đã gửi nhé.'
+          data?.error ||
+            'Không tìm thấy phòng chụp với mã này hoặc phòng đã hết hạn.'
         );
         clearUrlParams();
         setView({ kind: 'landing' });
       } catch {
-        if (cached) {
-          const roomCode = await packBoothToRoomCode(cached);
-          await applyLoadedBooth(cached, {
-            isServerless: true,
-            roomCode,
-            forceFriendMode,
-          });
-          return;
-        }
-        setJoinError('Không tìm thấy mã phòng này hoặc máy chủ không phản hồi.');
+        setJoinError('Không thể kết nối máy chủ để mở phòng chụp. Vui lòng thử lại.');
+        clearUrlParams();
         setView({ kind: 'landing' });
       }
     },
     [applyLoadedBooth, clearUrlParams]
   );
 
-  // Support opening ?booth=CODE or legacy #join= links gracefully if visited directly
+  // Open ?room=CODE or ?booth=CODE share links automatically
   useEffect(() => {
-    const hash = window.location.hash;
-    if (hash.startsWith('#join=') || hash.startsWith('#p=')) {
-      const token = hash.startsWith('#join=') ? hash.slice(6) : hash.slice(3);
-      openBoothByToken(token, true);
-      return;
-    }
-    if (hash.startsWith('#done=') || hash.startsWith('#wait=')) {
-      openBoothByToken(hash.slice(6), false);
-      return;
-    }
     const params = new URLSearchParams(window.location.search);
-    const boothId = params.get('booth');
-    const side = params.get('side');
-    if (boothId) {
-      openBoothById(boothId, side === 'right');
+    const roomParam = params.get('room') || params.get('booth');
+    if (roomParam) {
+      openBoothById(roomParam, true);
     }
-  }, [openBoothById, openBoothByToken]);
+  }, [openBoothById]);
 
   const startCreating = (preset?: {
     layout: BoothLayout;
@@ -370,7 +285,7 @@ export default function App() {
     };
 
     try {
-      const res = await fetch('/api/booths', {
+      const res = await fetchWithTimeout('/api/booths', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody),
@@ -379,7 +294,6 @@ export default function App() {
 
       if (res.ok && data?.booth) {
         const booth = data.booth;
-        saveLocalSessionCache(booth);
         setRecentBooths(
           saveRecentBooth({
             id: booth.id,
@@ -391,67 +305,21 @@ export default function App() {
             cityB: null,
             status: 'waiting',
             createdAt: booth.createdAt,
-            thumbnailA: booth.photosA[0],
+            expiresAt: booth.expiresAt,
           })
         );
-        replaceBrowserUrl(buildServerBoothUrl(booth.id));
-        setView({ kind: 'waiting', booth, roomCode: booth.id, isServerless: false });
+        replaceBrowserUrl(buildShareLink(booth.id));
+        setView({ kind: 'waiting', booth });
         window.scrollTo({ top: 0, behavior: 'smooth' });
-        setSubmitting(false);
         return;
       }
 
-      if (res.status === 400 && data?.error) {
-        setApiError(data.error);
-        setSubmitting(false);
-        return;
-      }
-    } catch {
-      // Static deploy or KV unconfigured -> fallback below with self-contained Room Code
-    }
-
-    try {
-      const localBooth: BoothSession = {
-        id: generateLocalBoothId(),
-        layout: payload.layout,
-        seamStyle: payload.seamStyle,
-        frameTheme: payload.frameTheme,
-        filterA: payload.filter,
-        filterB: null,
-        creatorName: payload.name,
-        friendName: null,
-        cityA: payload.city,
-        cityB: null,
-        songLyric: payload.songLyric,
-        songId: payload.songId,
-        caption: payload.caption,
-        photosA: payload.photos,
-        photosB: null,
-        status: 'waiting',
-        createdAt: new Date().toISOString(),
-        completedAt: null,
-      };
-      saveLocalSessionCache(localBooth);
-      setRecentBooths(
-        saveRecentBooth({
-          id: localBooth.id,
-          role: 'creator',
-          layout: localBooth.layout,
-          creatorName: localBooth.creatorName,
-          friendName: null,
-          cityA: localBooth.cityA,
-          cityB: null,
-          status: 'waiting',
-          createdAt: localBooth.createdAt,
-          thumbnailA: localBooth.photosA[0],
-        })
+      setApiError(
+        data?.error ||
+          'Không thể lưu phòng lên máy chủ. Vui lòng kiểm tra cấu hình Supabase trên Vercel.'
       );
-      const roomCode = await packBoothToRoomCode(localBooth);
-      clearUrlParams();
-      setView({ kind: 'waiting', booth: localBooth, roomCode, isServerless: true });
-      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
-      setApiError('Không thể tạo mã phòng. Vui lòng thử chụp lại.');
+      setApiError('Kết nối máy chủ bị gián đoạn hoặc quá thời gian chờ. Vui lòng thử lại.');
     } finally {
       setSubmitting(false);
     }
@@ -459,7 +327,6 @@ export default function App() {
 
   const handleCompleteBooth = async (
     currentBooth: BoothSession,
-    isServerless: boolean,
     payload: {
       name: string;
       city: string;
@@ -475,133 +342,83 @@ export default function App() {
     setSubmitting(true);
     setApiError(null);
 
-    if (!isServerless) {
-      try {
-        const res = await fetch(
-          `/api/booths/${encodeURIComponent(currentBooth.id)}/complete`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              friendName: payload.name,
-              cityB: payload.city,
-              filterB: payload.filter,
-              photosB: payload.photos,
-              caption: payload.caption,
-            }),
-          }
-        );
-        const data = await parseJsonSafely<{ booth?: BoothSession; error?: string }>(res);
-        if (res.ok && data?.booth) {
-          let finalBooth = data.booth;
-          if (
-            payload.seamStyle !== finalBooth.seamStyle ||
-            payload.frameTheme !== finalBooth.frameTheme ||
-            payload.songLyric !== finalBooth.songLyric
-          ) {
-            const patchRes = await fetch(
-              `/api/booths/${encodeURIComponent(currentBooth.id)}/style`,
-              {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  seamStyle: payload.seamStyle,
-                  frameTheme: payload.frameTheme,
-                  caption: payload.caption,
-                  songLyric: payload.songLyric,
-                }),
-              }
-            );
-            const patchData = await parseJsonSafely<{ booth?: BoothSession }>(patchRes);
-            if (patchRes.ok && patchData?.booth) finalBooth = patchData.booth;
-          }
-
-          saveLocalSessionCache(finalBooth);
-          setRecentBooths((prev) => {
-            const existing = prev.find((p) => p.id === finalBooth.id);
-            return saveRecentBooth({
-              id: finalBooth.id,
-              role: existing?.role ?? 'friend',
-              layout: finalBooth.layout,
-              creatorName: finalBooth.creatorName,
-              friendName: finalBooth.friendName,
-              cityA: finalBooth.cityA,
-              cityB: finalBooth.cityB,
-              status: 'completed',
-              createdAt: finalBooth.createdAt,
-              thumbnailA: finalBooth.photosA[0],
-            });
-          });
-          replaceBrowserUrl(buildServerBoothUrl(finalBooth.id));
-          setView({
-            kind: 'completed',
-            booth: finalBooth,
-            roomCode: finalBooth.id,
-            isServerless: false,
-          });
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-          setSubmitting(false);
-          return;
-        }
-      } catch {
-        // Fallback to serverless completion
-      }
-    }
-
     try {
-      const completedBooth: BoothSession = {
-        ...currentBooth,
-        friendName: payload.name,
-        cityB: payload.city,
-        filterB: payload.filter,
-        photosB: payload.photos,
-        seamStyle: payload.seamStyle,
-        frameTheme: payload.frameTheme,
-        caption: payload.caption,
-        songLyric: payload.songLyric,
-        status: 'completed',
-        completedAt: new Date().toISOString(),
-      };
-      saveLocalSessionCache(completedBooth);
-      setRecentBooths((prev) => {
-        const existing = prev.find((p) => p.id === completedBooth.id);
-        return saveRecentBooth({
-          id: completedBooth.id,
-          role: existing?.role ?? 'friend',
-          layout: completedBooth.layout,
-          creatorName: completedBooth.creatorName,
-          friendName: completedBooth.friendName,
-          cityA: completedBooth.cityA,
-          cityB: completedBooth.cityB,
-          status: 'completed',
-          createdAt: completedBooth.createdAt,
-          thumbnailA: completedBooth.photosA[0],
+      const res = await fetchWithTimeout(
+        `/api/booths/${encodeURIComponent(currentBooth.id)}/complete`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            friendName: payload.name,
+            cityB: payload.city,
+            filterB: payload.filter,
+            photosB: payload.photos,
+            caption: payload.caption,
+          }),
+        }
+      );
+      const data = await parseJsonSafely<{ booth?: BoothSession; error?: string }>(res);
+
+      if (res.ok && data?.booth) {
+        let finalBooth = data.booth;
+        if (
+          payload.seamStyle !== finalBooth.seamStyle ||
+          payload.frameTheme !== finalBooth.frameTheme ||
+          payload.songLyric !== finalBooth.songLyric
+        ) {
+          const patchRes = await fetchWithTimeout(
+            `/api/booths/${encodeURIComponent(currentBooth.id)}/style`,
+            {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                seamStyle: payload.seamStyle,
+                frameTheme: payload.frameTheme,
+                caption: payload.caption,
+                songLyric: payload.songLyric,
+              }),
+            }
+          );
+          const patchData = await parseJsonSafely<{ booth?: BoothSession }>(patchRes);
+          if (patchRes.ok && patchData?.booth) finalBooth = patchData.booth;
+        }
+
+        setRecentBooths((prev) => {
+          const existing = prev.find((p) => p.id === finalBooth.id);
+          return saveRecentBooth({
+            id: finalBooth.id,
+            role: existing?.role ?? 'friend',
+            layout: finalBooth.layout,
+            creatorName: finalBooth.creatorName,
+            friendName: finalBooth.friendName,
+            cityA: finalBooth.cityA,
+            cityB: finalBooth.cityB,
+            status: 'completed',
+            createdAt: finalBooth.createdAt,
+            expiresAt: finalBooth.expiresAt,
+          });
         });
-      });
-      const roomCode = await packBoothToRoomCode(completedBooth);
-      clearUrlParams();
-      setView({
-        kind: 'completed',
-        booth: completedBooth,
-        roomCode,
-        isServerless: true,
-      });
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+        replaceBrowserUrl(buildShareLink(finalBooth.id));
+        setView({ kind: 'completed', booth: finalBooth });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      setApiError(data?.error || 'Không thể lưu ảnh nửa bên phải. Vui lòng thử lại.');
     } catch {
-      setApiError('Không thể hoàn tất ảnh ghép.');
+      setApiError('Kết nối máy chủ bị gián đoạn khi hoàn tất ghép đôi. Vui lòng thử lại.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleRefreshWaiting = useCallback(async () => {
-    if (view.kind !== 'waiting' || view.isServerless) return;
+    if (view.kind !== 'waiting') return;
     try {
-      const res = await fetch(`/api/booths/${encodeURIComponent(view.booth.id)}`);
+      const res = await fetchWithTimeout(`/api/booths/${encodeURIComponent(view.booth.id)}`, {}, 8000);
       const data = await parseJsonSafely<{ booth?: BoothSession }>(res);
       if (res.ok && data?.booth && data.booth.status === 'completed') {
         const completed = data.booth;
-        saveLocalSessionCache(completed);
         setRecentBooths(
           saveRecentBooth({
             id: completed.id,
@@ -613,25 +430,19 @@ export default function App() {
             cityB: completed.cityB,
             status: 'completed',
             createdAt: completed.createdAt,
-            thumbnailA: completed.photosA[0],
+            expiresAt: completed.expiresAt,
           })
         );
-        replaceBrowserUrl(buildServerBoothUrl(completed.id));
-        setView({
-          kind: 'completed',
-          booth: completed,
-          roomCode: completed.id,
-          isServerless: false,
-        });
+        replaceBrowserUrl(buildShareLink(completed.id));
+        setView({ kind: 'completed', booth: completed });
       }
     } catch {
       // Ignore poll errors
     }
-  }, [buildServerBoothUrl, replaceBrowserUrl, view]);
+  }, [buildShareLink, replaceBrowserUrl, view]);
 
   const handleUpdateCompletedStyle = async (
     currentBooth: BoothSession,
-    isServerless: boolean,
     patch: {
       seamStyle: SeamStyle;
       frameTheme: FrameTheme;
@@ -639,44 +450,36 @@ export default function App() {
       songLyric: string;
     }
   ) => {
-    if (!isServerless) {
-      try {
-        const res = await fetch(
-          `/api/booths/${encodeURIComponent(currentBooth.id)}/style`,
-          {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(patch),
-          }
-        );
-        const data = await parseJsonSafely<{ booth?: BoothSession }>(res);
-        if (res.ok && data?.booth) {
-          saveLocalSessionCache(data.booth);
-          setView({
-            kind: 'completed',
-            booth: data.booth,
-            roomCode: data.booth.id,
-            isServerless: false,
-          });
-          return;
+    try {
+      const res = await fetchWithTimeout(
+        `/api/booths/${encodeURIComponent(currentBooth.id)}/style`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch),
         }
-      } catch {
-        // Fallback locally
+      );
+      const data = await parseJsonSafely<{ booth?: BoothSession }>(res);
+      if (res.ok && data?.booth) {
+        setView({ kind: 'completed', booth: data.booth });
       }
+    } catch {
+      // Ignore transient style error
     }
+  };
 
-    const updated: BoothSession = {
-      ...currentBooth,
-      ...patch,
-    };
-    saveLocalSessionCache(updated);
-    const roomCode = await packBoothToRoomCode(updated);
-    setView({
-      kind: 'completed',
-      booth: updated,
-      roomCode,
-      isServerless: true,
-    });
+  const handleDeleteBooth = async (boothId: string) => {
+    try {
+      await fetchWithTimeout(`/api/booths/${encodeURIComponent(boothId)}`, {
+        method: 'DELETE',
+      });
+    } catch {
+      // Proceed with local cleanup even if already deleted
+    }
+    setRecentBooths(removeRecentBooth(boothId));
+    clearUrlParams();
+    setView({ kind: 'landing' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
@@ -688,14 +491,7 @@ export default function App() {
           <LandingShowcase
             recentBooths={recentBooths}
             onStartCustom={startCreating}
-            onJoinById={(raw) => {
-              const extracted = extractRoomInput(raw);
-              if (extracted.token) {
-                openBoothByToken(extracted.token, true);
-              } else if (extracted.id) {
-                openBoothById(extracted.id, true);
-              }
-            }}
+            onJoinById={(raw) => openBoothById(raw, true)}
             onOpenRecent={(id) => openBoothById(id, false)}
             onDeleteRecent={(id) => setRecentBooths(removeRecentBooth(id))}
             joinError={joinError}
@@ -705,10 +501,10 @@ export default function App() {
         {view.kind === 'loading' && (
           <div className="max-w-xl mx-auto px-6 py-24 text-center">
             <p className="font-poster text-2xl font-extrabold uppercase text-[#141413]">
-              Đang tìm phòng chụp...
+              Đang tìm phòng {view.boothId}...
             </p>
             <p className="text-sm text-[#57534E] mt-2">
-              Đang tải dải ảnh từ mã phòng của bạn thân.
+              Đang tải ảnh bảo mật từ máy chủ cho mã phòng của bạn.
             </p>
           </div>
         )}
@@ -738,17 +534,14 @@ export default function App() {
         {view.kind === 'waiting' && (
           <WaitingRoom
             booth={view.booth}
-            roomCode={view.roomCode}
-            isServerless={view.isServerless}
+            roomCode={view.booth.id}
+            shareUrl={buildShareLink(view.booth.id)}
             onRefresh={handleRefreshWaiting}
             onTestFriendSide={() => {
               setApiError(null);
-              setView({
-                kind: 'joining',
-                booth: view.booth,
-                isServerless: view.isServerless,
-              });
+              setView({ kind: 'joining', booth: view.booth });
             }}
+            onDeleteRoom={() => handleDeleteBooth(view.booth.id)}
             onCreateNew={() => startCreating()}
           />
         )}
@@ -783,9 +576,7 @@ export default function App() {
                   : prev
               )
             }
-            onSubmit={(payload) =>
-              handleCompleteBooth(view.booth, view.isServerless, payload)
-            }
+            onSubmit={(payload) => handleCompleteBooth(view.booth, payload)}
             onCancel={() => handleNavigate('home')}
             submitting={submitting}
             errorMessage={apiError}
@@ -795,10 +586,10 @@ export default function App() {
         {view.kind === 'completed' && (
           <CompletedStudio
             booth={view.booth}
-            roomCode={view.roomCode}
-            onUpdateStyle={(patch) =>
-              handleUpdateCompletedStyle(view.booth, view.isServerless, patch)
-            }
+            roomCode={view.booth.id}
+            shareUrl={buildShareLink(view.booth.id)}
+            onUpdateStyle={(patch) => handleUpdateCompletedStyle(view.booth, patch)}
+            onDeleteRoom={() => handleDeleteBooth(view.booth.id)}
             onCreateNew={() => startCreating()}
           />
         )}

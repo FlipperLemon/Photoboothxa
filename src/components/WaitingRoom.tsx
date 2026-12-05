@@ -2,11 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   Camera,
   Check,
+  Clock,
   Copy,
   Download,
+  Link2,
   RefreshCw,
   Share2,
   Star,
+  Trash2,
 } from 'lucide-react';
 import { LAYOUT_CONFIG, type BoothSession } from '../types/booth';
 import { downloadFilteredSinglePhoto } from '../utils/photoDownload';
@@ -15,24 +18,41 @@ import { DuoPreviewCard } from './DuoPreviewCard';
 interface WaitingRoomProps {
   booth: BoothSession;
   roomCode: string;
-  isServerless: boolean;
+  shareUrl: string;
   onRefresh: () => Promise<void>;
   onTestFriendSide: () => void;
+  onDeleteRoom: () => Promise<void>;
   onCreateNew: () => void;
+}
+
+function formatExpiry(expiresAt?: string): string | null {
+  if (!expiresAt) return null;
+  const target = new Date(expiresAt).getTime();
+  if (Number.isNaN(target)) return null;
+  const diffMs = Math.max(0, target - Date.now());
+  const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  const hours = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+  if (days >= 1) return `Tự xóa sau ${days} ngày ${hours} giờ`;
+  if (hours >= 1) return `Tự xóa sau ${hours} giờ`;
+  return 'Sắp hết hạn lưu trữ';
 }
 
 export const WaitingRoom: React.FC<WaitingRoomProps> = ({
   booth,
   roomCode,
-  isServerless,
+  shareUrl,
   onRefresh,
   onTestFriendSide,
+  onDeleteRoom,
   onCreateNew,
 }) => {
-  const [copied, setCopied] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
-  const isShortCode = !isServerless && roomCode.length <= 12;
+  const expiryText = formatExpiry(booth.expiresAt);
 
   const lyricLines = booth.songLyric
     .split(/\n|\//)
@@ -41,47 +61,50 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
     .slice(0, 3);
 
   useEffect(() => {
-    if (isServerless) return;
     const id = window.setInterval(() => {
       onRefresh().catch(() => {});
     }, 3500);
     return () => window.clearInterval(id);
-  }, [isServerless, onRefresh]);
+  }, [onRefresh]);
 
-  const handleCopy = async () => {
+  const copyText = async (text: string) => {
     try {
-      await navigator.clipboard.writeText(roomCode);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2200);
+      await navigator.clipboard.writeText(text);
     } catch {
       const input = document.createElement('input');
-      input.value = roomCode;
+      input.value = text;
       document.body.appendChild(input);
       input.select();
       document.execCommand('copy');
       document.body.removeChild(input);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2200);
     }
   };
 
-  const handleNativeShare = async () => {
+  const handleCopyCode = async () => {
+    await copyText(roomCode);
+    setCopiedCode(true);
+    window.setTimeout(() => setCopiedCode(false), 2200);
+  };
+
+  const handleShareLink = async () => {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `Mã phòng Góc Đôi của ${booth.creatorName}`,
-          text: `Mình vừa chụp xong nửa bên trái trên Góc Đôi rồi! Vào mục Tìm Phòng và nhập mã phòng này để chụp nối tiếp nửa bên phải với mình nhé:\n\n${roomCode}`,
+          title: `${booth.creatorName} mời bạn chụp ghép đôi trên Góc Đôi`,
+          text: `Mình vừa chụp xong nửa bên trái rồi! Nhập mã phòng ${roomCode} hoặc mở link để chụp tiếp nửa bên phải với mình nhé:`,
+          url: shareUrl,
         });
         return;
       } catch {
-        // Cancelled or unsupported
+        // User cancelled or unsupported
       }
     }
-    await handleCopy();
+    await copyText(shareUrl);
+    setCopiedLink(true);
+    window.setTimeout(() => setCopiedLink(false), 2200);
   };
 
   const handleManualCheck = async () => {
-    if (isServerless) return;
     setChecking(true);
     try {
       await onRefresh();
@@ -90,26 +113,41 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
     }
   };
 
+  const handleConfirmDelete = async () => {
+    setDeleting(true);
+    try {
+      await onDeleteRoom();
+    } finally {
+      setDeleting(false);
+      setConfirmDelete(false);
+    }
+  };
+
   return (
     <section className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
         <div>
-          <div className="text-xs text-[#57534E]">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[#57534E]">
             <span>
               Mã phòng:{' '}
-              <strong className="font-mono text-[#141413]">{booth.id}</strong>
+              <strong className="font-mono text-[#141413]">{roomCode}</strong>
             </span>
-            <span className="mx-2" aria-hidden="true">
-              ·
-            </span>
+            <span aria-hidden="true">·</span>
             <span>{LAYOUT_CONFIG[booth.layout].label}</span>
-            <span className="mx-2" aria-hidden="true">
-              ·
-            </span>
+            <span aria-hidden="true">·</span>
             <span>{booth.cityA} × đang chờ bạn thân</span>
+            {expiryText && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                  {expiryText}
+                </span>
+              </>
+            )}
           </div>
           <h1 className="font-poster text-3xl sm:text-4xl font-extrabold uppercase tracking-tight text-[#141413] mt-1">
-            Đã tạo phòng — gửi mã phòng cho bạn thân
+            Đã lưu ảnh — gửi mã phòng cho bạn thân
           </h1>
         </div>
 
@@ -163,7 +201,7 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
                   downloadFilteredSinglePhoto(
                     src,
                     booth.filterA,
-                    `goc-doi-${booth.id}-anh-${idx + 1}.png`
+                    `goc-doi-${roomCode}-anh-${idx + 1}.png`
                   )
                 }
                 className="min-h-[36px] px-3 py-1.5 rounded-lg border border-[#E5E4DF] bg-white text-xs font-medium text-[#141413] hover:bg-[#141413] hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer"
@@ -178,103 +216,71 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
         <div className="lg:col-span-6 bg-white rounded-2xl border border-[#E5E4DF] p-5 sm:p-6 space-y-6">
           <div>
             <h2 className="font-poster text-2xl font-extrabold uppercase tracking-tight text-[#141413]">
-              Mã phòng để bạn thân tìm phòng
+              Mã phòng riêng tư (6 ký tự)
             </h2>
             <p className="text-sm text-[#57534E] mt-1 leading-relaxed">
-              Sao chép mã phòng bên dưới gửi qua Messenger hoặc Zalo cho bạn thân. Khi bạn ấy vào mục{' '}
-              <strong className="text-[#141413]">Tìm Phòng</strong> trên trang chủ và dán mã này vào, cả{' '}
-              {booth.photosA.length} ảnh bạn vừa chụp sẽ hiện ra sẵn bên trái để bạn ấy chụp tiếp nửa bên phải.
+              Chỉ người có mã phòng này mới xem được ảnh của bạn. Gửi mã cho bạn thân để bạn ấy nhập vào mục{' '}
+              <strong className="text-[#141413]">Tìm Phòng</strong> hoặc bấm vào link mời để chụp tiếp nửa bên phải.
             </p>
 
-            {isShortCode ? (
-              <div className="mt-4 p-4 rounded-xl border border-[#E5E4DF] bg-[#FAF9F6] flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="text-center sm:text-left">
-                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#6D6960]">
-                    Mã Phòng (6 Ký Tự)
-                  </span>
-                  <span
-                    data-testid="room-code-display"
-                    className="block font-mono text-3xl sm:text-4xl font-extrabold tracking-[0.2em] text-[#141413] mt-1 select-all"
-                  >
-                    {roomCode}
-                  </span>
-                </div>
+            <div className="mt-4 p-4 rounded-xl border border-[#E5E4DF] bg-[#FAF9F6] flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="text-center sm:text-left">
+                <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#6D6960]">
+                  Room Code
+                </span>
+                <span
+                  data-testid="room-code-display"
+                  className="block font-mono text-3xl sm:text-4xl font-extrabold tracking-[0.2em] text-[#141413] mt-1 select-all"
+                >
+                  {roomCode}
+                </span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={handleCopyCode}
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#141413] text-white text-sm font-semibold hover:bg-[#2A2927] transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {copiedCode ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  <span>{copiedCode ? 'Đã Copy Code' : 'Copy Code'}</span>
+                </button>
 
                 <button
                   type="button"
-                  onClick={handleCopy}
-                  className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-[#141413] text-white text-sm font-semibold hover:bg-[#2A2927] transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+                  onClick={handleShareLink}
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#E11D48] text-white text-sm font-semibold hover:bg-[#BE123C] transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                  <span>{copied ? 'Đã Sao Chép Mã' : 'Sao Chép Mã Phòng'}</span>
+                  {copiedLink ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+                  <span>{copiedLink ? 'Đã Chép Link' : 'Share Link'}</span>
                 </button>
               </div>
-            ) : (
-              <div className="mt-4 space-y-2.5">
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="text"
-                    readOnly
-                    value={roomCode}
-                    aria-label="Mã phòng ghép đôi"
-                    onClick={(e) => (e.target as HTMLInputElement).select()}
-                    className="w-full sm:flex-1 h-11 min-h-[44px] px-3.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] font-mono text-xs text-[#141413] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCopy}
-                    className="min-h-[44px] px-5 py-2 rounded-lg bg-[#141413] text-white text-sm font-semibold hover:bg-[#2A2927] transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                    <span>{copied ? 'Đã Sao Chép Mã' : 'Sao Chép Mã Phòng'}</span>
-                  </button>
-                </div>
-                <p className="text-xs text-[#57534E]">
-                  Mã phòng đã đóng gói sẵn {booth.photosA.length} ảnh của bạn để gửi qua tin nhắn và tìm lại chính xác trên mọi thiết bị mà không cần tạo link.
-                </p>
-              </div>
-            )}
+            </div>
+
+            <div className="mt-3 flex items-center gap-2 px-3 py-2 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] text-xs text-[#57534E]">
+              <Link2 className="w-3.5 h-3.5 shrink-0 text-[#78716C]" />
+              <span className="font-mono truncate flex-1 select-all">{shareUrl}</span>
+            </div>
           </div>
 
           <div className="pt-5 border-t border-[#E5E4DF] space-y-3">
-            <h3 className="text-sm font-semibold text-[#141413]">
-              Hướng dẫn nhanh cho bạn thân
-            </h3>
-            <ol className="text-xs text-[#57534E] space-y-1.5 list-decimal list-inside leading-relaxed">
-              <li>Bấm <strong className="text-[#141413]">Sao Chép Mã Phòng</strong> và gửi mã cho bạn thân.</li>
-              <li>Bạn thân mở trang web này, dán mã vào ô <strong className="text-[#141413]">Tìm Phòng</strong>.</li>
-              <li>Phòng của bạn mở ra ngay với ảnh bạn ở nửa trái để bạn ấy chụp nửa bên phải.</li>
-            </ol>
-
-            <div className="flex flex-wrap gap-2 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-[#57534E]">
+                Trang tự động cập nhật ngay khi bạn thân chụp xong nửa phải.
+              </span>
               <button
                 type="button"
-                onClick={handleNativeShare}
-                className="min-h-[42px] px-4 py-2 rounded-lg bg-[#E11D48] text-white text-xs font-semibold hover:bg-[#BE123C] transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+                onClick={handleManualCheck}
+                disabled={checking}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] text-xs font-semibold text-[#141413] hover:bg-[#F1EFE9] transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>Gửi Mã Cho Bạn Thân</span>
+                <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
+                <span>Kiểm Tra Trạng Thái</span>
               </button>
-
-              {!isServerless && (
-                <button
-                  type="button"
-                  onClick={handleManualCheck}
-                  disabled={checking}
-                  className="min-h-[42px] px-4 py-2 rounded-lg border border-[#E5E4DF] bg-[#FAF9F6] text-xs font-semibold text-[#141413] hover:bg-[#F1EFE9] transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
-                  <span>Kiểm Tra Bạn Đã Chụp Chưa</span>
-                </button>
-              )}
             </div>
           </div>
 
           <div className="pt-5 border-t border-[#E5E4DF] flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs text-[#57534E]">
-              Muốn tự chụp tiếp nửa bên phải ngay trên máy này?
-            </span>
-
             <button
               type="button"
               onClick={onTestFriendSide}
@@ -283,6 +289,36 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
               <Camera className="w-3.5 h-3.5" />
               <span>Tự Chụp Tiếp Nửa Phải Để Thử</span>
             </button>
+
+            {!confirmDelete ? (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="min-h-[40px] px-3.5 py-2 rounded-lg border border-[#FECDD3] bg-[#FFF1F2] text-xs font-semibold text-[#9F1239] hover:bg-[#FFE4E6] transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Xóa Phòng &amp; Ảnh</span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={handleConfirmDelete}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#E11D48] text-white text-xs font-semibold hover:bg-[#BE123C] disabled:opacity-50 cursor-pointer"
+                >
+                  {deleting ? 'Đang xóa...' : 'Xác Nhận Xóa'}
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setConfirmDelete(false)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#E5E4DF] bg-white text-xs font-medium text-[#57534E] cursor-pointer"
+                >
+                  Hủy
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

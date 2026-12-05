@@ -74,10 +74,11 @@ async function compressText(text: string): Promise<string> {
   if (typeof CompressionStream !== 'undefined') {
     try {
       const cs = new CompressionStream('deflate');
+      const readPromise = new Response(cs.readable).arrayBuffer();
       const writer = cs.writable.getWriter();
       await writer.write(rawBytes);
       await writer.close();
-      const compressedBuffer = await new Response(cs.readable).arrayBuffer();
+      const compressedBuffer = await readPromise;
       return 'z.' + bytesToBase64Url(new Uint8Array(compressedBuffer));
     } catch {
       // Fallback to raw base64url
@@ -90,10 +91,11 @@ async function decompressText(token: string): Promise<string> {
   if (token.startsWith('z.') && typeof DecompressionStream !== 'undefined') {
     const bytes = base64UrlToBytes(token.slice(2));
     const ds = new DecompressionStream('deflate');
+    const readPromise = new Response(ds.readable).text();
     const writer = ds.writable.getWriter();
     await writer.write(new Uint8Array(bytes));
     await writer.close();
-    return await new Response(ds.readable).text();
+    return await readPromise;
   }
   if (token.startsWith('r.')) {
     const bytes = base64UrlToBytes(token.slice(2));

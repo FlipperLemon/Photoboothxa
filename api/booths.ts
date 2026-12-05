@@ -5,10 +5,13 @@ import {
   VALID_SEAMS,
   VALID_THEMES,
   generateRoomCode,
+  getRoomTtlMs,
   isKvConfigured,
+  isSupabaseConfigured,
   kvGetBooth,
   kvSaveBooth,
   sanitizeText,
+  supabaseCreateBooth,
   validatePhotoArray,
   type VercelApiRequest,
   type VercelApiResponse,
@@ -27,8 +30,15 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
     return;
   }
 
-  if (!isKvConfigured()) {
-    res.status(503).json({ error: 'KV_NOT_CONFIGURED' });
+  const useSupabase = isSupabaseConfigured();
+  const useKv = isKvConfigured();
+
+  if (!useSupabase && !useKv) {
+    res.status(503).json({
+      error:
+        'Chưa cấu hình Supabase trên Vercel. Vui lòng thêm SUPABASE_URL và SUPABASE_SERVICE_ROLE_KEY vào Environment Variables.',
+      code: 'SUPABASE_NOT_CONFIGURED',
+    });
     return;
   }
 
@@ -64,6 +74,37 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
     return;
   }
 
+  const creatorName = sanitizeText(body.creatorName, 'Bạn A', 32);
+  const cityA = sanitizeText(body.cityA, 'Hà Nội', 32);
+  const songLyric = sanitizeText(body.songLyric, 'LAST CHRISTMAS / I GAVE U MY HEART', 90);
+  const songId = sanitizeText(body.songId, 'last-christmas', 32);
+  const caption = sanitizeText(body.caption, 'other half · 4 poses · 1 song · 2 cities', 80);
+
+  if (useSupabase) {
+    try {
+      const booth = await supabaseCreateBooth({
+        layout,
+        seamStyle,
+        frameTheme,
+        filterA,
+        creatorName,
+        cityA,
+        songLyric,
+        songId,
+        caption,
+        photosA,
+      });
+      res.status(201).json({ booth });
+      return;
+    } catch (err) {
+      console.error('Supabase create booth error:', err);
+      res.status(500).json({
+        error: 'Không thể lưu phòng lên Supabase. Vui lòng kiểm tra bảng photobooth_rooms và Storage bucket.',
+      });
+      return;
+    }
+  }
+
   try {
     let id = generateRoomCode();
     let existing = await kvGetBooth(id);
@@ -72,6 +113,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       existing = await kvGetBooth(id);
     }
 
+    const now = new Date();
     const session: BoothSession = {
       id,
       layout,
@@ -79,23 +121,25 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       frameTheme,
       filterA,
       filterB: null,
-      creatorName: sanitizeText(body.creatorName, 'Bạn A', 32),
+      creatorName,
       friendName: null,
-      cityA: sanitizeText(body.cityA, 'Hà Nội', 32),
+      cityA,
       cityB: null,
-      songLyric: sanitizeText(body.songLyric, 'LAST CHRISTMAS / I GAVE U MY HEART', 90),
-      songId: sanitizeText(body.songId, 'last-christmas', 32),
-      caption: sanitizeText(body.caption, 'other half · 4 poses · 1 song · 2 cities', 80),
+      songLyric,
+      songId,
+      caption,
       photosA,
       photosB: null,
       status: 'waiting',
-      createdAt: new Date().toISOString(),
+      createdAt: now.toISOString(),
       completedAt: null,
+      expiresAt: new Date(now.getTime() + getRoomTtlMs()).toISOString(),
+      storageMode: 'kv',
     };
 
     await kvSaveBooth(session);
     res.status(201).json({ booth: session });
   } catch {
-    res.status(503).json({ error: 'KV_STORE_FAILED' });
+    res.status(503).json({ error: 'Không thể lưu phòng chụp. Vui lòng thử lại.' });
   }
 }
