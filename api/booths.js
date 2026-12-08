@@ -5,26 +5,20 @@ import {
   VALID_SEAMS,
   VALID_THEMES,
   generateRoomCode,
+  getMissingSupabaseMessage,
   getRoomTtlMs,
   isKvConfigured,
   isSupabaseConfigured,
   kvGetBooth,
   kvSaveBooth,
+  mapSupabaseError,
+  parseBody,
   sanitizeText,
   supabaseCreateBooth,
   validatePhotoArray,
-  type VercelApiRequest,
-  type VercelApiResponse,
-} from './_store';
-import type {
-  BoothLayout,
-  BoothSession,
-  FilterPreset,
-  FrameTheme,
-  SeamStyle,
-} from '../src/types/booth';
+} from './_store.js';
 
-export default async function handler(req: VercelApiRequest, res: VercelApiResponse) {
+export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
     return;
@@ -35,18 +29,17 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
 
   if (!useSupabase && !useKv) {
     res.status(503).json({
-      error:
-        'Chưa cấu hình Supabase trên Vercel. Vui lòng thêm SUPABASE_URL và SUPABASE_SERVICE_ROLE_KEY vào Environment Variables.',
+      error: getMissingSupabaseMessage(),
       code: 'SUPABASE_NOT_CONFIGURED',
     });
     return;
   }
 
-  const body = (req.body || {}) as Record<string, unknown>;
-  const layout = body.layout as BoothLayout;
-  const seamStyle = body.seamStyle as SeamStyle;
-  const frameTheme = body.frameTheme as FrameTheme;
-  const filterA = body.filterA as FilterPreset;
+  const body = parseBody(req);
+  const layout = body.layout;
+  const seamStyle = body.seamStyle;
+  const frameTheme = body.frameTheme;
+  const filterA = body.filterA;
 
   if (!VALID_LAYOUTS.has(layout)) {
     res.status(400).json({ error: 'Bố cục ảnh không hợp lệ.' });
@@ -98,9 +91,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       return;
     } catch (err) {
       console.error('Supabase create booth error:', err);
-      res.status(500).json({
-        error: 'Không thể lưu phòng lên Supabase. Vui lòng kiểm tra bảng photobooth_rooms và Storage bucket.',
-      });
+      res.status(500).json({ error: mapSupabaseError(err) });
       return;
     }
   }
@@ -114,7 +105,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
     }
 
     const now = new Date();
-    const session: BoothSession = {
+    const session = {
       id,
       layout,
       seamStyle,

@@ -1,24 +1,5 @@
 import crypto from 'node:crypto';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type {
-  BoothLayout,
-  BoothSession,
-  FilterPreset,
-  FrameTheme,
-  SeamStyle,
-} from '../src/types/booth';
-
-export interface VercelApiRequest {
-  method?: string;
-  body?: unknown;
-  query?: Record<string, string | string[] | undefined>;
-}
-
-export interface VercelApiResponse {
-  status: (code: number) => VercelApiResponse;
-  json: (payload: unknown) => void;
-  setHeader: (name: string, value: string) => void;
-}
+import { createClient } from '@supabase/supabase-js';
 
 export const ID_REGEX = /^[A-Za-z0-9_-]{6,24}$/;
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -26,29 +7,42 @@ const DATA_URL_REGEX = /^data:(image\/(jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$
 const MAX_IMAGE_CHARS = 1_500_000;
 const SIGNED_URL_TTL_SECONDS = 3600;
 
-export const VALID_LAYOUTS = new Set<BoothLayout>(['duo-1', 'duo-2', 'strip-4']);
-export const VALID_SEAMS = new Set<SeamStyle>(['clean', 'soft-blend', 'torn-paper', 'diagonal']);
-export const VALID_THEMES = new Set<FrameTheme>(['cream', 'darkroom', 'cherry', 'cobalt', 'checkered']);
-export const VALID_FILTERS = new Set<FilterPreset>(['noir', 'natural', 'kodak', 'pastel', 'ccd']);
+export const VALID_LAYOUTS = new Set(['duo-1', 'duo-2', 'strip-4']);
+export const VALID_SEAMS = new Set(['clean', 'soft-blend', 'torn-paper', 'diagonal']);
+export const VALID_THEMES = new Set(['cream', 'darkroom', 'cherry', 'cobalt', 'checkered']);
+export const VALID_FILTERS = new Set(['noir', 'natural', 'kodak', 'pastel', 'ccd']);
 
-export const LAYOUT_COUNTS: Record<BoothLayout, number> = {
+export const LAYOUT_COUNTS = {
   'duo-1': 1,
   'duo-2': 2,
   'strip-4': 4,
 };
 
-export function getRoomTtlMs(): number {
+export function parseBody(req) {
+  if (!req || req.body == null) return {};
+  if (typeof req.body === 'string') {
+    try {
+      return JSON.parse(req.body);
+    } catch {
+      return {};
+    }
+  }
+  if (typeof req.body === 'object') return req.body;
+  return {};
+}
+
+export function getRoomTtlMs() {
   const hours = Number(process.env.ROOM_TTL_HOURS || 168);
   const safeHours = Number.isFinite(hours) && hours >= 1 && hours <= 720 ? hours : 168;
   return safeHours * 60 * 60 * 1000;
 }
 
-export function normalizeRoomCode(raw: unknown): string {
+export function normalizeRoomCode(raw) {
   const str = typeof raw === 'string' ? raw.trim() : '';
   return str.length >= 6 && str.length <= 12 ? str.toUpperCase() : str;
 }
 
-export function generateRoomCode(): string {
+export function generateRoomCode() {
   const bytes = crypto.randomBytes(6);
   let code = '';
   for (let i = 0; i < 6; i++) {
@@ -57,15 +51,15 @@ export function generateRoomCode(): string {
   return code;
 }
 
-export function sanitizeText(value: unknown, fallback: string, maxLen: number): string {
+export function sanitizeText(value, fallback, maxLen) {
   if (typeof value !== 'string') return fallback;
   const trimmed = value.trim().replace(/\s+/g, ' ');
   return trimmed ? trimmed.slice(0, maxLen) : fallback;
 }
 
-export function validatePhotoArray(photos: unknown, expectedCount: number): string[] | null {
+export function validatePhotoArray(photos, expectedCount) {
   if (!Array.isArray(photos) || photos.length !== expectedCount) return null;
-  const validated: string[] = [];
+  const validated = [];
   for (const item of photos) {
     if (
       typeof item !== 'string' ||
@@ -81,43 +75,47 @@ export function validatePhotoArray(photos: unknown, expectedCount: number): stri
 
 // ---------- SUPABASE STORAGE + DATABASE ----------
 
-interface SupabaseRoomRow {
-  id: string;
-  layout: BoothLayout;
-  seam_style: SeamStyle;
-  frame_theme: FrameTheme;
-  filter_a: FilterPreset;
-  filter_b: FilterPreset | null;
-  creator_name: string;
-  friend_name: string | null;
-  city_a: string;
-  city_b: string | null;
-  song_lyric: string;
-  song_id: string;
-  caption: string;
-  photos_a_paths: string[];
-  photos_b_paths: string[] | null;
-  status: 'waiting' | 'completed';
-  created_at: string;
-  completed_at: string | null;
-  expires_at: string;
-}
-
-let cachedSupabase: SupabaseClient | null = null;
+let cachedSupabase = null;
 let bucketVerified = false;
 
-export function isSupabaseConfigured(): boolean {
-  return Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+function getSupabaseEnv() {
+  const url = (
+    process.env.SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    ''
+  ).trim();
+  const key = (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
+    ''
+  ).trim();
+  return { url, key };
 }
 
-function getSupabaseBucket(): string {
+export function isSupabaseConfigured() {
+  const { url, key } = getSupabaseEnv();
+  return Boolean(url && key);
+}
+
+export function getMissingSupabaseMessage() {
+  const { url, key } = getSupabaseEnv();
+  if (!url && !key) {
+    return 'Chưa gắn SUPABASE_URL và SUPABASE_SERVICE_ROLE_KEY trong Vercel Environment Variables.';
+  }
+  if (!url) {
+    return 'Thiếu SUPABASE_URL trong Vercel Environment Variables.';
+  }
+  return 'Thiếu SUPABASE_SERVICE_ROLE_KEY (Service Role Key) trong Vercel Environment Variables.';
+}
+
+function getSupabaseBucket() {
   return (process.env.SUPABASE_STORAGE_BUCKET || 'photobooth-photos').trim();
 }
 
-function getSupabaseClient(): SupabaseClient {
+function getSupabaseClient() {
   if (!cachedSupabase) {
-    const url = process.env.SUPABASE_URL || '';
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+    const { url, key } = getSupabaseEnv();
     cachedSupabase = createClient(url, key, {
       auth: {
         persistSession: false,
@@ -128,7 +126,21 @@ function getSupabaseClient(): SupabaseClient {
   return cachedSupabase;
 }
 
-async function ensurePrivateBucket(client: SupabaseClient, bucket: string): Promise<void> {
+export function mapSupabaseError(err) {
+  const msg = String(err?.message || err || '');
+  if (msg.includes('42P01') || msg.includes('photobooth_rooms')) {
+    return 'Chưa tạo bảng photobooth_rooms trên Supabase. Hãy chạy file supabase/schema.sql trong Supabase SQL Editor.';
+  }
+  if (msg.includes('Invalid API key') || msg.includes('JWT') || msg.includes('401') || msg.includes('403')) {
+    return 'SUPABASE_URL hoặc SUPABASE_SERVICE_ROLE_KEY không hợp lệ.';
+  }
+  if (msg.includes('Bucket') || msg.includes('storage') || msg.includes('STORAGE_UPLOAD_FAILED')) {
+    return 'Không thể lưu ảnh vào Supabase Storage bucket photobooth-photos.';
+  }
+  return 'Không thể kết nối cơ sở dữ liệu Supabase. Vui lòng thử lại.';
+}
+
+async function ensurePrivateBucket(client, bucket) {
   if (bucketVerified) return;
   const { data } = await client.storage.getBucket(bucket);
   if (!data) {
@@ -143,7 +155,7 @@ async function ensurePrivateBucket(client: SupabaseClient, bucket: string): Prom
   bucketVerified = true;
 }
 
-function decodeDataUrl(dataUrl: string): { buffer: Buffer; mime: string; ext: string } {
+function decodeDataUrl(dataUrl) {
   const match = dataUrl.match(DATA_URL_REGEX);
   if (!match) throw new Error('INVALID_PHOTO_FORMAT');
   const mime = match[1];
@@ -153,14 +165,8 @@ function decodeDataUrl(dataUrl: string): { buffer: Buffer; mime: string; ext: st
   return { buffer, mime, ext };
 }
 
-async function uploadSidePhotos(
-  client: SupabaseClient,
-  bucket: string,
-  roomId: string,
-  side: 'left' | 'right',
-  photos: string[]
-): Promise<string[]> {
-  const uploadedPaths: string[] = [];
+async function uploadSidePhotos(client, bucket, roomId, side, photos) {
+  const uploadedPaths = [];
   for (let i = 0; i < photos.length; i++) {
     const { buffer, mime, ext } = decodeDataUrl(photos[i]);
     const objectPath = `${roomId}/${side}-${i}.${ext}`;
@@ -179,22 +185,18 @@ async function uploadSidePhotos(
   return uploadedPaths;
 }
 
-async function signRoomRow(
-  client: SupabaseClient,
-  bucket: string,
-  row: SupabaseRoomRow
-): Promise<BoothSession> {
+async function signRoomRow(client, bucket, row) {
   const pathsA = Array.isArray(row.photos_a_paths) ? row.photos_a_paths : [];
   const pathsB = Array.isArray(row.photos_b_paths) ? row.photos_b_paths : [];
   const allPaths = [...pathsA, ...pathsB];
 
-  const signedMap = new Map<string, string>();
+  const signedMap = new Map();
   if (allPaths.length > 0) {
     const { data, error } = await client.storage
       .from(bucket)
       .createSignedUrls(allPaths, SIGNED_URL_TTL_SECONDS);
     if (error || !data) {
-      throw new Error('SIGN_URL_FAILED');
+      throw new Error(`SIGN_URL_FAILED: ${error?.message || 'unknown'}`);
     }
     for (const item of data) {
       if (item.path && item.signedUrl) {
@@ -227,29 +229,21 @@ async function signRoomRow(
   };
 }
 
-export async function supabaseCreateBooth(input: {
-  layout: BoothLayout;
-  seamStyle: SeamStyle;
-  frameTheme: FrameTheme;
-  filterA: FilterPreset;
-  creatorName: string;
-  cityA: string;
-  songLyric: string;
-  songId: string;
-  caption: string;
-  photosA: string[];
-}): Promise<BoothSession> {
+export async function supabaseCreateBooth(input) {
   const client = getSupabaseClient();
   const bucket = getSupabaseBucket();
   await ensurePrivateBucket(client, bucket);
 
   let id = generateRoomCode();
   for (let attempt = 0; attempt < 5; attempt++) {
-    const { data } = await client
+    const { data, error: checkErr } = await client
       .from('photobooth_rooms')
       .select('id')
       .eq('id', id)
       .maybeSingle();
+    if (checkErr) {
+      throw new Error(`DB_READ_FAILED: ${checkErr.code || ''} ${checkErr.message}`);
+    }
     if (!data) break;
     id = generateRoomCode();
   }
@@ -258,7 +252,7 @@ export async function supabaseCreateBooth(input: {
   const now = new Date();
   const expiresAt = new Date(now.getTime() + getRoomTtlMs()).toISOString();
 
-  const rowToInsert: SupabaseRoomRow = {
+  const rowToInsert = {
     id,
     layout: input.layout,
     seam_style: input.seamStyle,
@@ -288,15 +282,13 @@ export async function supabaseCreateBooth(input: {
 
   if (error || !inserted) {
     await client.storage.from(bucket).remove(pathsA).catch(() => {});
-    throw new Error(`DB_INSERT_FAILED: ${error?.message || 'unknown'}`);
+    throw new Error(`DB_INSERT_FAILED: ${error?.code || ''} ${error?.message || 'unknown'}`);
   }
 
-  return signRoomRow(client, bucket, inserted as SupabaseRoomRow);
+  return signRoomRow(client, bucket, inserted);
 }
 
-export async function supabaseGetBooth(
-  rawId: string
-): Promise<{ booth: BoothSession | null; expired: boolean }> {
+export async function supabaseGetBooth(rawId) {
   const id = normalizeRoomCode(rawId);
   if (!ID_REGEX.test(id)) return { booth: null, expired: false };
 
@@ -308,29 +300,19 @@ export async function supabaseGetBooth(
     .eq('id', id)
     .maybeSingle();
 
-  if (error) throw new Error(`DB_READ_FAILED: ${error.message}`);
+  if (error) throw new Error(`DB_READ_FAILED: ${error.code || ''} ${error.message}`);
   if (!data) return { booth: null, expired: false };
 
-  const row = data as SupabaseRoomRow;
-  if (new Date(row.expires_at).getTime() <= Date.now()) {
+  if (new Date(data.expires_at).getTime() <= Date.now()) {
     await supabaseDeleteBooth(id);
     return { booth: null, expired: true };
   }
 
-  const booth = await signRoomRow(client, bucket, row);
+  const booth = await signRoomRow(client, bucket, data);
   return { booth, expired: false };
 }
 
-export async function supabaseCompleteBooth(
-  rawId: string,
-  input: {
-    friendName: string;
-    cityB: string;
-    filterB: FilterPreset;
-    photosB: string[];
-    caption?: string;
-  }
-): Promise<{ booth?: BoothSession; errorStatus?: number; errorMessage?: string }> {
+export async function supabaseCompleteBooth(rawId, input) {
   const id = normalizeRoomCode(rawId);
   if (!ID_REGEX.test(id)) {
     return { errorStatus: 404, errorMessage: 'Mã phòng không hợp lệ.' };
@@ -346,24 +328,23 @@ export async function supabaseCompleteBooth(
     .eq('id', id)
     .maybeSingle();
 
-  if (error) throw new Error(`DB_READ_FAILED: ${error.message}`);
+  if (error) throw new Error(`DB_READ_FAILED: ${error.code || ''} ${error.message}`);
   if (!data) {
     return { errorStatus: 404, errorMessage: 'Không tìm thấy phòng chụp.' };
   }
 
-  const row = data as SupabaseRoomRow;
-  if (new Date(row.expires_at).getTime() <= Date.now()) {
+  if (new Date(data.expires_at).getTime() <= Date.now()) {
     await supabaseDeleteBooth(id);
     return {
       errorStatus: 410,
       errorMessage: 'Phòng chụp này đã hết hạn lưu trữ và đã được xóa.',
     };
   }
-  if (row.status === 'completed') {
+  if (data.status === 'completed') {
     return { errorStatus: 409, errorMessage: 'Phòng chụp này đã hoàn thành ghép đôi rồi.' };
   }
 
-  const expectedCount = LAYOUT_COUNTS[row.layout];
+  const expectedCount = LAYOUT_COUNTS[data.layout];
   if (input.photosB.length !== expectedCount) {
     return {
       errorStatus: 400,
@@ -381,7 +362,7 @@ export async function supabaseCompleteBooth(
       city_b: input.cityB,
       filter_b: input.filterB,
       photos_b_paths: pathsB,
-      caption: input.caption ?? row.caption,
+      caption: input.caption ?? data.caption,
       status: 'completed',
       completed_at: completedAt,
     })
@@ -394,19 +375,11 @@ export async function supabaseCompleteBooth(
     throw new Error(`DB_UPDATE_FAILED: ${updateError?.message || 'unknown'}`);
   }
 
-  const booth = await signRoomRow(client, bucket, updated as SupabaseRoomRow);
+  const booth = await signRoomRow(client, bucket, updated);
   return { booth };
 }
 
-export async function supabaseUpdateStyle(
-  rawId: string,
-  patch: {
-    seamStyle?: SeamStyle;
-    frameTheme?: FrameTheme;
-    caption?: string;
-    songLyric?: string;
-  }
-): Promise<{ booth?: BoothSession; errorStatus?: number; errorMessage?: string }> {
+export async function supabaseUpdateStyle(rawId, patch) {
   const id = normalizeRoomCode(rawId);
   if (!ID_REGEX.test(id)) {
     return { errorStatus: 404, errorMessage: 'Mã phòng không hợp lệ.' };
@@ -421,13 +394,12 @@ export async function supabaseUpdateStyle(
     .eq('id', id)
     .maybeSingle();
 
-  if (error) throw new Error(`DB_READ_FAILED: ${error.message}`);
+  if (error) throw new Error(`DB_READ_FAILED: ${error.code || ''} ${error.message}`);
   if (!data) {
     return { errorStatus: 404, errorMessage: 'Không tìm thấy phòng chụp.' };
   }
 
-  const row = data as SupabaseRoomRow;
-  if (new Date(row.expires_at).getTime() <= Date.now()) {
+  if (new Date(data.expires_at).getTime() <= Date.now()) {
     await supabaseDeleteBooth(id);
     return {
       errorStatus: 410,
@@ -438,10 +410,10 @@ export async function supabaseUpdateStyle(
   const { data: updated, error: updateError } = await client
     .from('photobooth_rooms')
     .update({
-      seam_style: patch.seamStyle ?? row.seam_style,
-      frame_theme: patch.frameTheme ?? row.frame_theme,
-      caption: patch.caption ?? row.caption,
-      song_lyric: patch.songLyric ?? row.song_lyric,
+      seam_style: patch.seamStyle ?? data.seam_style,
+      frame_theme: patch.frameTheme ?? data.frame_theme,
+      caption: patch.caption ?? data.caption,
+      song_lyric: patch.songLyric ?? data.song_lyric,
     })
     .eq('id', id)
     .select('*')
@@ -451,11 +423,11 @@ export async function supabaseUpdateStyle(
     throw new Error(`DB_UPDATE_FAILED: ${updateError?.message || 'unknown'}`);
   }
 
-  const booth = await signRoomRow(client, bucket, updated as SupabaseRoomRow);
+  const booth = await signRoomRow(client, bucket, updated);
   return { booth };
 }
 
-export async function supabaseDeleteBooth(rawId: string): Promise<boolean> {
+export async function supabaseDeleteBooth(rawId) {
   const id = normalizeRoomCode(rawId);
   if (!ID_REGEX.test(id)) return false;
 
@@ -468,14 +440,12 @@ export async function supabaseDeleteBooth(rawId: string): Promise<boolean> {
     .eq('id', id)
     .maybeSingle();
 
-  const pathsToDelete: string[] = [];
+  const pathsToDelete = [];
   if (data) {
-    const row = data as Pick<SupabaseRoomRow, 'photos_a_paths' | 'photos_b_paths'>;
-    if (Array.isArray(row.photos_a_paths)) pathsToDelete.push(...row.photos_a_paths);
-    if (Array.isArray(row.photos_b_paths)) pathsToDelete.push(...row.photos_b_paths);
+    if (Array.isArray(data.photos_a_paths)) pathsToDelete.push(...data.photos_a_paths);
+    if (Array.isArray(data.photos_b_paths)) pathsToDelete.push(...data.photos_b_paths);
   }
 
-  // Also list folder in storage to ensure zero orphaned objects remain
   const { data: listed } = await client.storage.from(bucket).list(id);
   if (Array.isArray(listed)) {
     for (const obj of listed) {
@@ -497,7 +467,7 @@ export async function supabaseDeleteBooth(rawId: string): Promise<boolean> {
 
 // ---------- OPTIONAL KV FALLBACK ----------
 
-function getKvConfig(): { url: string; token: string } | null {
+function getKvConfig() {
   const url =
     process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
   const token =
@@ -506,11 +476,11 @@ function getKvConfig(): { url: string; token: string } | null {
   return { url: url.replace(/\/+$/, ''), token };
 }
 
-export function isKvConfigured(): boolean {
+export function isKvConfigured() {
   return getKvConfig() !== null;
 }
 
-async function kvCommand(args: (string | number)[]): Promise<unknown> {
+async function kvCommand(args) {
   const cfg = getKvConfig();
   if (!cfg) throw new Error('KV_NOT_CONFIGURED');
   const res = await fetch(cfg.url, {
@@ -524,17 +494,17 @@ async function kvCommand(args: (string | number)[]): Promise<unknown> {
   if (!res.ok) {
     throw new Error(`KV_ERROR_${res.status}`);
   }
-  const data = (await res.json()) as { result?: unknown };
+  const data = await res.json();
   return data.result ?? null;
 }
 
-export async function kvGetBooth(id: string): Promise<BoothSession | null> {
+export async function kvGetBooth(id) {
   const normalized = normalizeRoomCode(id);
   if (!ID_REGEX.test(normalized)) return null;
   const raw = await kvCommand(['GET', `booth:${normalized}`]);
   if (typeof raw !== 'string' || !raw) return null;
   try {
-    const parsed = JSON.parse(raw) as BoothSession;
+    const parsed = JSON.parse(raw);
     if (parsed.expiresAt && new Date(parsed.expiresAt).getTime() <= Date.now()) {
       await kvDeleteBooth(normalized);
       return null;
@@ -545,10 +515,10 @@ export async function kvGetBooth(id: string): Promise<BoothSession | null> {
   }
 }
 
-export async function kvSaveBooth(session: BoothSession): Promise<void> {
+export async function kvSaveBooth(session) {
   const normalized = normalizeRoomCode(session.id);
   const ttlSeconds = Math.max(60, Math.round(getRoomTtlMs() / 1000));
-  const withExpiry: BoothSession = {
+  const withExpiry = {
     ...session,
     expiresAt: session.expiresAt || new Date(Date.now() + getRoomTtlMs()).toISOString(),
     storageMode: 'kv',
@@ -562,7 +532,7 @@ export async function kvSaveBooth(session: BoothSession): Promise<void> {
   ]);
 }
 
-export async function kvDeleteBooth(id: string): Promise<boolean> {
+export async function kvDeleteBooth(id) {
   const normalized = normalizeRoomCode(id);
   if (!ID_REGEX.test(normalized)) return false;
   const res = await kvCommand(['DEL', `booth:${normalized}`]);

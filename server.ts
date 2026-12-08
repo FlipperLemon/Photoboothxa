@@ -14,6 +14,7 @@ import {
   generateRoomCode,
   getRoomTtlMs,
   isSupabaseConfigured,
+  mapSupabaseError,
   normalizeRoomCode,
   sanitizeText,
   supabaseCompleteBooth,
@@ -22,7 +23,7 @@ import {
   supabaseGetBooth,
   supabaseUpdateStyle,
   validatePhotoArray,
-} from './api/_store.ts';
+} from './api/_store.js';
 import type {
   BoothLayout,
   BoothSession,
@@ -153,7 +154,7 @@ async function startServer() {
         return;
       } catch (err) {
         console.error('Supabase create booth error:', err);
-        res.status(500).json({ error: 'Không thể lưu phòng lên Supabase.' });
+        res.status(500).json({ error: mapSupabaseError(err) });
         return;
       }
     }
@@ -211,7 +212,7 @@ async function startServer() {
         return;
       } catch (err) {
         console.error('Supabase get booth error:', err);
-        res.status(500).json({ error: 'Không thể tải dữ liệu phòng từ Supabase.' });
+        res.status(500).json({ error: mapSupabaseError(err) });
         return;
       }
     }
@@ -241,7 +242,7 @@ async function startServer() {
         return;
       } catch (err) {
         console.error('Supabase delete booth error:', err);
-        res.status(500).json({ error: 'Không thể xóa ảnh và phòng chụp.' });
+        res.status(500).json({ error: mapSupabaseError(err) });
         return;
       }
     }
@@ -296,7 +297,7 @@ async function startServer() {
         return;
       } catch (err) {
         console.error('Supabase complete booth error:', err);
-        res.status(500).json({ error: 'Không thể hoàn tất ghép ảnh.' });
+        res.status(500).json({ error: mapSupabaseError(err) });
         return;
       }
     }
@@ -375,7 +376,7 @@ async function startServer() {
         return;
       } catch (err) {
         console.error('Supabase style update error:', err);
-        res.status(500).json({ error: 'Không thể cập nhật phong cách khung.' });
+        res.status(500).json({ error: mapSupabaseError(err) });
         return;
       }
     }

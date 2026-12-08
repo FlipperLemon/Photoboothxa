@@ -1,20 +1,20 @@
 import {
   LAYOUT_COUNTS,
   VALID_FILTERS,
+  getMissingSupabaseMessage,
   isKvConfigured,
   isSupabaseConfigured,
   kvGetBooth,
   kvSaveBooth,
+  mapSupabaseError,
   normalizeRoomCode,
+  parseBody,
   sanitizeText,
   supabaseCompleteBooth,
   validatePhotoArray,
-  type VercelApiRequest,
-  type VercelApiResponse,
-} from '../../_store';
-import type { BoothSession, FilterPreset } from '../../../src/types/booth';
+} from '../../_store.js';
 
-export default async function handler(req: VercelApiRequest, res: VercelApiResponse) {
+export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
     return;
@@ -25,7 +25,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
 
   if (!useSupabase && !useKv) {
     res.status(503).json({
-      error: 'Chưa cấu hình Supabase trên Vercel.',
+      error: getMissingSupabaseMessage(),
       code: 'SUPABASE_NOT_CONFIGURED',
     });
     return;
@@ -33,8 +33,8 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
 
   const rawId = Array.isArray(req.query?.id) ? req.query?.id[0] : req.query?.id;
   const id = normalizeRoomCode(rawId);
-  const body = (req.body || {}) as Record<string, unknown>;
-  const filterB = body.filterB as FilterPreset;
+  const body = parseBody(req);
+  const filterB = body.filterB;
 
   if (!VALID_FILTERS.has(filterB)) {
     res.status(400).json({ error: 'Bộ lọc màu không hợp lệ.' });
@@ -74,7 +74,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       return;
     } catch (err) {
       console.error('Supabase complete booth error:', err);
-      res.status(500).json({ error: 'Không thể lưu ảnh nửa phải lên Supabase.' });
+      res.status(500).json({ error: mapSupabaseError(err) });
       return;
     }
   }
@@ -99,7 +99,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       return;
     }
 
-    const updated: BoothSession = {
+    const updated = {
       ...existing,
       friendName,
       cityB,

@@ -316,7 +316,9 @@ export default function App() {
 
       setApiError(
         data?.error ||
-          'Không thể lưu phòng lên máy chủ. Vui lòng kiểm tra cấu hình Supabase trên Vercel.'
+          (res.status === 404
+            ? 'Không tìm thấy API /api/booths trên máy chủ (404).'
+            : `Máy chủ phản hồi lỗi (${res.status}). Vui lòng kiểm tra cấu hình Supabase trên Vercel.`)
       );
     } catch {
       setApiError('Kết nối máy chủ bị gián đoạn hoặc quá thời gian chờ. Vui lòng thử lại.');

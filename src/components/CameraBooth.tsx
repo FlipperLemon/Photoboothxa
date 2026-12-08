@@ -116,7 +116,7 @@ function resizeUploadedFile(file: File): Promise<string> {
           sy = (img.naturalHeight - sh) / 2;
         }
         ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
-        resolve(canvas.toDataURL('image/jpeg', 0.88));
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
       };
       img.onerror = () => reject(new Error('Không đọc được ảnh'));
       img.src = reader.result as string;
@@ -324,7 +324,7 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
       ctx.drawImage(video, sx, sy, sw, sh, 0, 0, targetW, targetH);
       ctx.restore();
 
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
       if (soundOn) playShutterClick();
       setFlashSlot(slotIndex);
       window.setTimeout(() => setFlashSlot(null), 180);

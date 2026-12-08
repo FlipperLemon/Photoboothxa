@@ -1,19 +1,19 @@
 import {
   VALID_SEAMS,
   VALID_THEMES,
+  getMissingSupabaseMessage,
   isKvConfigured,
   isSupabaseConfigured,
   kvGetBooth,
   kvSaveBooth,
+  mapSupabaseError,
   normalizeRoomCode,
+  parseBody,
   sanitizeText,
   supabaseUpdateStyle,
-  type VercelApiRequest,
-  type VercelApiResponse,
-} from '../../_store';
-import type { BoothSession, FrameTheme, SeamStyle } from '../../../src/types/booth';
+} from '../../_store.js';
 
-export default async function handler(req: VercelApiRequest, res: VercelApiResponse) {
+export default async function handler(req, res) {
   if (req.method !== 'PATCH') {
     res.status(405).json({ error: 'Method not allowed' });
     return;
@@ -24,7 +24,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
 
   if (!useSupabase && !useKv) {
     res.status(503).json({
-      error: 'Chưa cấu hình Supabase trên Vercel.',
+      error: getMissingSupabaseMessage(),
       code: 'SUPABASE_NOT_CONFIGURED',
     });
     return;
@@ -32,15 +32,15 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
 
   const rawId = Array.isArray(req.query?.id) ? req.query?.id[0] : req.query?.id;
   const id = normalizeRoomCode(rawId);
-  const body = (req.body || {}) as Record<string, unknown>;
+  const body = parseBody(req);
 
   const nextSeam =
-    typeof body.seamStyle === 'string' && VALID_SEAMS.has(body.seamStyle as SeamStyle)
-      ? (body.seamStyle as SeamStyle)
+    typeof body.seamStyle === 'string' && VALID_SEAMS.has(body.seamStyle)
+      ? body.seamStyle
       : undefined;
   const nextTheme =
-    typeof body.frameTheme === 'string' && VALID_THEMES.has(body.frameTheme as FrameTheme)
-      ? (body.frameTheme as FrameTheme)
+    typeof body.frameTheme === 'string' && VALID_THEMES.has(body.frameTheme)
+      ? body.frameTheme
       : undefined;
   const nextCaption =
     typeof body.caption === 'string' ? sanitizeText(body.caption, '', 80) : undefined;
@@ -63,7 +63,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       return;
     } catch (err) {
       console.error('Supabase style update error:', err);
-      res.status(500).json({ error: 'Không thể cập nhật phong cách khung.' });
+      res.status(500).json({ error: mapSupabaseError(err) });
       return;
     }
   }
@@ -75,7 +75,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       return;
     }
 
-    const updated: BoothSession = {
+    const updated = {
       ...existing,
       seamStyle: nextSeam ?? existing.seamStyle,
       frameTheme: nextTheme ?? existing.frameTheme,

@@ -1,23 +1,22 @@
 import {
+  getMissingSupabaseMessage,
   isKvConfigured,
   isSupabaseConfigured,
   kvDeleteBooth,
   kvGetBooth,
+  mapSupabaseError,
   normalizeRoomCode,
   supabaseDeleteBooth,
   supabaseGetBooth,
-  type VercelApiRequest,
-  type VercelApiResponse,
-} from '../_store';
+} from '../_store.js';
 
-export default async function handler(req: VercelApiRequest, res: VercelApiResponse) {
+export default async function handler(req, res) {
   const useSupabase = isSupabaseConfigured();
   const useKv = isKvConfigured();
 
   if (!useSupabase && !useKv) {
     res.status(503).json({
-      error:
-        'Chưa cấu hình Supabase trên Vercel. Vui lòng thêm SUPABASE_URL và SUPABASE_SERVICE_ROLE_KEY vào Environment Variables.',
+      error: getMissingSupabaseMessage(),
       code: 'SUPABASE_NOT_CONFIGURED',
     });
     return;
@@ -42,7 +41,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
         return;
       } catch (err) {
         console.error('Supabase get booth error:', err);
-        res.status(500).json({ error: 'Không thể tải dữ liệu phòng từ Supabase.' });
+        res.status(500).json({ error: mapSupabaseError(err) });
         return;
       }
     }
@@ -73,7 +72,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
         return;
       } catch (err) {
         console.error('Supabase delete booth error:', err);
-        res.status(500).json({ error: 'Không thể xóa ảnh và phòng chụp.' });
+        res.status(500).json({ error: mapSupabaseError(err) });
         return;
       }
     }
